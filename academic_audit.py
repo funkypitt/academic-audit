@@ -1,0 +1,885 @@
+#!/usr/bin/env python3
+"""Academic Audit — the window. Drop a paper and its files, read what does not add up."""
+import html
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from PyQt5 import QtCore, QtGui, QtPrintSupport, QtWidgets
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import engine
+from words import LANGS, ORDER, W
+
+VERSION = "0.1.0"
+Qt = QtCore.Qt
+HERE = Path(__file__).resolve().parent
+SITES = {"claude": "https://claude.com/product/claude-code", "agy": "https://antigravity.google/"}
+NAMES = {"claude": "Claude", "agy": "Gemini"}
+FIRMS = {"claude": "Anthropic", "agy": "Google"}
+LICENCE = f"https://github.com/{engine.TOOLKIT}/blob/main/LICENSE"
+# The Reader's palettes: bg, fg, accent, text on accent, card, pressed
+THEMES = {
+    "SAUGE": ("#d9e0d4", "#1e2a21", "#4c7a5b", "#ffffff", "#f7f9f4", "#b5c2b2"),
+    "LIGHT": ("#ffffff", "#000000", "#000000", "#ffffff", "#ffffff", "#e6e6e6"),
+    "DARK": ("#000000", "#ffffff", "#ffffff", "#000000", "#000000", "#333333"),
+    "LAVANDE": ("#1f1a2e", "#f4efff", "#b8a4ff", "#1f1a2e", "#3b3352", "#5a4f78"),
+    "NORDIQUE": ("#2e3440", "#eceff4", "#88c0d0", "#2e3440", "#3b4252", "#4c566a"),
+    "TERRACOTTA": ("#e6d9cc", "#2b211b", "#c25e38", "#ffffff", "#fcf7f1", "#c8b6a5"),
+}
+settings = engine.load_settings()
+
+
+def lang():
+    code = settings.get("lang") or QtCore.QLocale.system().name()[:2].lower()
+    return code if code in LANGS else "en"
+
+
+def _(key, *args):
+    text = W[key][ORDER.index(lang())] if key in W else key
+    return text.format(*args) if args else text
+
+
+def keep(**more):
+    settings.update(more)
+    engine.save_settings(settings)
+
+
+class Work(QtCore.QThread):
+    """One job away from the window; `job(self)` may call say(kind, text)."""
+    said = QtCore.pyqtSignal(str, str)
+    ended = QtCore.pyqtSignal(object, object)      # result, exception
+
+    def __init__(self, parent, job):
+        super().__init__(parent)
+        self.job, self.runner = job, engine.Runner()
+
+    def run(self):
+        try:
+            self.ended.emit(self.job(self), None)
+        except Exception as e:                       # shown to the person, details kept for support
+            self.ended.emit(None, e)
+
+    def stop(self):
+        self.runner.stop()
+
+
+def label(text="", name=None, wrap=True):
+    w = QtWidgets.QLabel(text)
+    w.setWordWrap(wrap)
+    w.setTextFormat(Qt.PlainText)
+    if name:
+        w.setObjectName(name)
+    return w
+
+
+def button(text, act, main=False):
+    b = QtWidgets.QPushButton(text)
+    b.setCursor(Qt.PointingHandCursor)
+    b.clicked.connect(lambda *a: act())
+    if main:
+        b.setObjectName("main")
+        b.setDefault(True)
+    return b
+
+
+def row(*widgets, stretch_first=False):
+    h = QtWidgets.QHBoxLayout()
+    if stretch_first:
+        h.addStretch(1)
+    for w in widgets:
+        h.addStretch(1) if w is None else h.addWidget(w)
+    return h
+
+
+class Page(QtWidgets.QWidget):
+    """A column of comfortable width in the middle of the window."""
+
+    def __init__(self, win, title=None, width=760):
+        super().__init__()
+        self.win = win
+        outer = QtWidgets.QHBoxLayout(self)
+        outer.setContentsMargins(28, 22, 28, 22)
+        box = QtWidgets.QWidget()
+        box.setMaximumWidth(width)
+        outer.addStretch(1)
+        outer.addWidget(box, 1000)
+        outer.addStretch(1)
+        self.col = QtWidgets.QVBoxLayout(box)
+        self.col.setContentsMargins(0, 0, 0, 0)
+        self.col.setSpacing(14)
+        if title:
+            self.col.addWidget(label(title, "title"))
+
+
+class Drop(QtWidgets.QFrame):
+    dropped = QtCore.pyqtSignal(list)
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("drop")
+        self.setAcceptDrops(True)
+        self.setMinimumHeight(230)
+        v = QtWidgets.QVBoxLayout(self)
+        v.addStretch(1)
+        for text, name in ((_("drop"), "big"), (_("drop_more"), "dim")):
+            w = label(text, name)
+            w.setAlignment(Qt.AlignCenter)
+            v.addWidget(w)
+        v.addSpacing(10)
+        v.addLayout(row(None, button(_("choose_files"), self.choose, True), None))
+        v.addStretch(1)
+
+    def choose(self):
+        names, _f = QtWidgets.QFileDialog.getOpenFileNames(self, _("choose_files"), settings.get("last_dir", ""))
+        if names:
+            keep(last_dir=str(Path(names[0]).parent))
+            self.dropped.emit(names)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        names = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        if names:
+            self.dropped.emit(names)
+
+
+class Home(Page):
+    def __init__(self, win):
+        super().__init__(win)
+        head = QtWidgets.QVBoxLayout()
+        head.setSpacing(2)
+        head.addWidget(label("Academic Audit", "title"))
+        head.addWidget(label(_("tagline"), "dim"))
+        top = QtWidgets.QHBoxLayout()
+        top.addLayout(head, 1)
+        top.addWidget(button(_("settings"), lambda: win.show_page(Settings(win))), 0, Qt.AlignTop)
+        self.col.addLayout(top)
+        drop = Drop()
+        drop.dropped.connect(win.take_files)
+        self.col.addWidget(drop)
+        self.col.addWidget(label(_("recent"), "head"))
+        self.list = QtWidgets.QListWidget()
+        self.list.setAccessibleName(_("recent"))
+        for case, name, when in earlier():
+            it = QtWidgets.QListWidgetItem(f"{name}\n{when}")
+            it.setData(Qt.UserRole, str(case))
+            self.list.addItem(it)
+        self.list.itemActivated.connect(self.open)
+        self.list.itemClicked.connect(self.open)
+        if self.list.count():
+            self.col.addWidget(self.list, 1)
+        else:
+            self.col.addWidget(label(_("none_yet"), "dim"))
+            self.col.addStretch(1)
+
+    def open(self, it):
+        case = Path(it.data(Qt.UserRole))
+        self.win.show_report(case, json.loads((case / "report.json").read_text("utf-8")))
+
+
+def earlier():
+    out = []
+    try:
+        for p in sorted(engine.cases_dir().glob("*/report.json"), reverse=True)[:50]:
+            r = json.loads(p.read_text("utf-8"))
+            name = next((f["name"] for f in r["files"] if f["role"] == "article"), r["files"][0]["name"])
+            out.append((p.parent, name, r["date"]))
+    except (OSError, ValueError, KeyError, IndexError):
+        pass
+    return out
+
+
+class Files(Page):
+    def __init__(self, win, files):
+        super().__init__(win, _("your_files"))
+        self.files = files
+        self.col.addWidget(label(_("files_help"), "dim"))
+        area, inner = QtWidgets.QScrollArea(), QtWidgets.QWidget()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QtWidgets.QFrame.NoFrame)
+        v = QtWidgets.QVBoxLayout(inner)
+        v.setContentsMargins(0, 0, 0, 0)
+        for f in files:
+            card = QtWidgets.QFrame()
+            card.setObjectName("card")
+            h = QtWidgets.QHBoxLayout(card)
+            name = label(f["name"])
+            name.setToolTip(f["path"])
+            h.addWidget(name, 1)
+            size = f["size"]
+            h.addWidget(label(f"{size / 1e6:.1f} MB" if size > 1e5 else f"{max(1, size // 1000)} KB", "dim", False))
+            if f["role"] == "unread":
+                h.addWidget(label(_("unread"), "dim", False))
+            else:
+                roles = ["data"] if f["role"] == "data" else ["article", "supplement"]
+                pick = QtWidgets.QComboBox()
+                pick.setAccessibleName(f["name"])
+                for r in roles:
+                    pick.addItem(_(r), r)
+                pick.setCurrentIndex(roles.index(f["role"]))
+                pick.setEnabled(len(roles) > 1)
+                pick.currentIndexChanged.connect(lambda i, f=f, p=pick: self.role(f, p.itemData(i)))
+                h.addWidget(pick)
+            v.addWidget(card)
+        v.addStretch(1)
+        area.setWidget(inner)
+        self.col.addWidget(area, 1)
+        self.col.addWidget(label(_("which_check"), "head"))
+        who = settings.get("assistant")
+        self.full = self.radio(_("full", NAMES.get(who, ""), FIRMS.get(who, ""))) if who else None
+        self.quick = self.radio(_("quick"))
+        (self.full if self.full and any(f["role"] == "article" for f in files) else self.quick).setChecked(True)
+        self.warn = label("", "warn")
+        self.warn.hide()
+        self.col.addWidget(self.warn)
+        self.col.addLayout(row(button(_("back"), win.go_home), None, button(_("start"), self.start, True)))
+
+    def radio(self, text):
+        """A radio button whose sentence wraps."""
+        r = QtWidgets.QRadioButton()
+        r.setAccessibleName(text)
+        t = label(text)
+        t.mousePressEvent = lambda e: r.setChecked(True)
+        h = QtWidgets.QHBoxLayout()
+        h.addWidget(r, 0, Qt.AlignTop)
+        h.addWidget(t, 1)
+        self.col.addLayout(h)
+        return r
+
+    def role(self, f, role):
+        f["role"] = role
+
+    def start(self):
+        full = bool(self.full and self.full.isChecked())
+        if not full and not any(f["role"] == "data" for f in self.files):
+            self.warn.setText(_("no_data"))
+            self.warn.show()
+            return
+        self.win.start(self.files, settings.get("assistant") if full else None)
+
+
+class Steps(QtWidgets.QWidget):
+    """The steps of a long job, the current one marked."""
+
+    def __init__(self, keys):
+        super().__init__()
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        self.rows, self.now = {}, None
+        for k in keys:
+            w = label("○  " + _(k), "step")
+            self.rows[k] = w
+            v.addWidget(w)
+
+    def at(self, key):
+        for k, w in self.rows.items():
+            if k == key:
+                break
+            w.setText("✓  " + _(k))
+        if key in self.rows:
+            self.rows[key].setText("●  " + _(key))
+        self.now = key
+
+    def all_done(self):
+        for k, w in self.rows.items():
+            w.setText("✓  " + _(k))
+
+
+class Progress(Page):
+    def __init__(self, win, files, who):
+        super().__init__(win, _("working"))
+        self.col.addWidget(label(_("working_help"), "dim"))
+        self.steps = Steps(["doing_data"] + (["doing_review", "doing_words"] if who else []))
+        self.col.addWidget(self.steps)
+        bar = QtWidgets.QProgressBar()
+        bar.setRange(0, 0)
+        bar.setTextVisible(False)
+        self.col.addWidget(bar)
+        self.time = label("", "dim")
+        self.col.addWidget(self.time)
+        self.col.addStretch(1)
+        self.col.addLayout(row(None, button(_("stop"), self.stop)))
+        self.t0 = time.monotonic()
+        clock = QtCore.QTimer(self)
+        clock.timeout.connect(self.tick)
+        clock.start(1000)
+        self.case = None
+
+        def job(w):
+            self.case = engine.make_case(files)
+            return engine.review(self.case, files, who, LANGS[lang()], w.runner,
+                                 lambda k: w.said.emit("step", k), lambda t: None)
+        self.work = win.work(job)
+        self.work.said.connect(lambda kind, text: self.steps.at(text))
+        self.work.ended.connect(self.end)
+        self.work.start()
+
+    def tick(self):
+        s = int(time.monotonic() - self.t0)
+        self.time.setText(_("elapsed", s // 60, s % 60))
+
+    def stop(self):
+        self.work.stop()
+
+    def end(self, report, error):
+        if report:
+            self.win.show_report(self.case, report)
+        elif isinstance(error, engine.Stopped):
+            self.win.go_home()
+        else:
+            self.win.show_page(Trouble(self.win, error, self.work.runner))
+
+
+def details(error, runner):
+    more = getattr(error, "details", "") or f"{type(error).__name__}: {error}"
+    text = f"Academic Audit {VERSION} · {sys.platform}\n{more}\n\n" + "\n".join(runner.log[-4:] if runner else [])
+    return text.replace(str(Path.home()), "~")
+
+
+class Trouble(Page):
+    def __init__(self, win, error, runner):
+        super().__init__(win, _("went_wrong"))
+        key = getattr(error, "key", "")
+        if key in W:
+            self.col.addWidget(label(_(key)))
+        self.col.addLayout(row(button(_("copy_details"), lambda: QtWidgets.QApplication.clipboard().setText(
+            details(error, runner))), None, button(_("home"), win.go_home, True)))
+        self.col.addStretch(1)
+
+
+def title_of(i):
+    return (i.get("words") or {}).get("title") or (_(i["kind"]) if i["source"] == "data" else i.get("title", ""))
+
+
+class Report(Page):
+    def __init__(self, win, case, report):
+        super().__init__(win, width=1200)
+        self.case, self.report = case, report
+        name = next((f["name"] for f in report["files"] if f["role"] == "article"), report["files"][0]["name"])
+        self.name = name
+        self.col.addLayout(row(button(_("home"), win.go_home), label(name, "head"), None,
+                               button(_("open_folder"), self.folder), button(_("save_pdf"), self.pdf, True)))
+        self.col.itemAt(self.col.count() - 1).layout().setStretch(1, 10)
+        self.col.addWidget(label(_("anomaly_note"), "dim"))
+        split = QtWidgets.QSplitter()
+        self.list = QtWidgets.QListWidget()
+        self.list.setWordWrap(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setMinimumWidth(260)
+        self.list.setAccessibleName(_("report"))
+        self.view = QtWidgets.QTextBrowser()
+        self.view.setOpenLinks(False)
+        split.addWidget(self.list)
+        split.addWidget(self.view)
+        split.setSizes([360, 700])
+        split.setChildrenCollapsible(False)
+        self.col.addWidget(split, 1)
+        self.add(_("overview"), "overview")
+        for level in (1, 2, 3):
+            items = [i for i in report["items"] if i["level"] == level]
+            if items:
+                h = QtWidgets.QListWidgetItem(f"{_('level%d' % level)} ({len(items)})")
+                h.setFlags(Qt.NoItemFlags)
+                f = h.font()
+                f.setBold(True)
+                h.setFont(f)
+                self.list.addItem(h)
+                for i in items:
+                    self.add(title_of(i), i)
+        self.list.currentItemChanged.connect(self.show_item)
+        self.list.setCurrentRow(0)
+
+    def add(self, text, what):
+        it = QtWidgets.QListWidgetItem(text)
+        it.setData(Qt.UserRole, what if what == "overview" else self.report["items"].index(what))
+        self.list.addItem(it)
+
+    def show_item(self, it, _old=None):
+        what = it.data(Qt.UserRole) if it else None
+        if what is not None:
+            self.view.setHtml(sheet() + (overview(self.report) if what == "overview" else one(self.report["items"][what])))
+
+    def folder(self):
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(self.case)))
+
+    def pdf(self):
+        to, _f = QtWidgets.QFileDialog.getSaveFileName(self, _("save_pdf"), str(self.case / (Path(self.name).stem
+                                                       + " - Academic Audit.pdf")), "PDF (*.pdf)")
+        if to:
+            save_pdf(self.report, self.name, to)
+
+
+def save_pdf(report, name, to):
+    p = QtPrintSupport.QPrinter(QtPrintSupport.QPrinter.HighResolution)
+    p.setOutputFormat(QtPrintSupport.QPrinter.PdfFormat)
+    p.setPageSize(QtPrintSupport.QPrinter.A4)
+    p.setPageMargins(18, 18, 18, 18, QtPrintSupport.QPrinter.Millimeter)
+    p.setOutputFileName(to)
+    parts = [sheet("#000000"), f"<h1>{esc(name)}</h1><p class=dim>Academic Audit {VERSION} · {esc(report['date'])}"
+             + (f" · {NAMES[report['assistant']]}" if report.get("assistant") else "") + "</p>",
+             f"<p class=dim>{esc(_('anomaly_note'))}</p>", overview(report)]
+    for level in (1, 2, 3):
+        items = [i for i in report["items"] if i["level"] == level]
+        if items:
+            parts.append(f"<h1>{esc(_('level%d' % level))}</h1>" + "".join(map(one, items)))
+    if report.get("assistant"):
+        parts.append("<p class=dim>Forensic Metascience AI Toolkit, The Metascience Observatory (2026), modified · "
+                     f"https://github.com/{engine.TOOLKIT}</p>")
+    d = QtGui.QTextDocument()
+    d.setDefaultFont(QtGui.QFont("Roboto", 10))
+    d.setHtml("".join(parts))
+    d.print_(p)
+
+
+def esc(x):
+    return html.escape(str(x)).replace("\n", "<br>")
+
+
+def sheet(fg=None):
+    fg = fg or THEMES[theme()][1]
+    return (f"<style>body{{color:{fg}}} h1{{font-size:x-large;font-weight:500}} h2{{font-size:large;"
+            "font-weight:500;margin-top:18px} p,li,td{line-height:140%} td{padding:3px 14px 3px 0}</style>")
+
+
+def one(i):
+    w = i.get("words") or {}
+    out = [f"<h1>{esc(title_of(i))}</h1>"]
+
+    def part(key, text):
+        if text:
+            out.append(f"<h2>{esc(_(key))}</h2><p>{esc(text)}</p>")
+    part("seen", w.get("plain") or i.get("text", "") or observed(i))
+    part("innocent", w.get("innocent") or (_("inn_" + i["kind"]) if i["source"] == "data" else ""))
+    part("to_settle", w.get("next", ""))
+    out.append(f"<h2>{esc(_('evidence'))}</h2>")
+    if i["source"] == "data":
+        if w:
+            out.append(f"<p>{esc(observed(i))}</p>")
+        cells = [("file", i["file"] + (f" · {i['sheet']}" if i["sheet"] else "")),
+                 ("columns", " · ".join(c for c in i["columns"] if c != "minus"))]
+        out.append("<table>" + "".join(f"<tr><td>{esc(_(k))}</td><td>{esc(v)}</td></tr>" for k, v in cells) + "</table>")
+        if i["rows"]:
+            part("rows", ", ".join(map(str, i["rows"])))
+    else:
+        if i.get("where"):
+            out.append(f"<p>{esc(i['where'])}</p>")
+        part("quote", f"“{i['quote']}”" if i.get("quote") else "")
+        if w and i.get("text"):
+            out.append(f"<p><i>{esc(i['text'])}</i></p>")
+    return "".join(out)
+
+
+def observed(i):
+    """The program's own numbers, in a sentence no assistant has touched."""
+    n = {k: number(v) for k, v in i["numbers"].items()}
+    if i["kind"] == "rounding_vanishes":
+        n.update(a=f"{100 * i['numbers']['round_hundreds_first']:.1f}", b=f"{100 * i['numbers']['round_hundreds_second']:.1f}")
+    return _("see_" + i["kind"]).format(**n)
+
+
+def number(v):
+    if isinstance(v, dict):
+        return ", ".join(f"{k}: {number(x)}" for k, x in v.items())
+    if isinstance(v, list):
+        return ", ".join(map(number, v))
+    if isinstance(v, float):
+        return QtCore.QLocale(lang()).toString(round(v)) if abs(v) >= 1000 else f"{v:.4g}"
+    if isinstance(v, int) and abs(v) >= 10000:
+        return QtCore.QLocale(lang()).toString(v)
+    return str(v)
+
+
+def overview(r):
+    out = [f"<h1>{esc(_('overview'))}</h1>"]
+    if r.get("summary"):
+        out.append(f"<p>{esc(r['summary'])}</p>")
+    if not r["items"]:
+        out.append(f"<p>{esc(_('nothing_found'))}</p>")
+    out.append("<p>" + "<br>".join(f"{esc(_('level%d' % n))}: {c}" for n in (1, 2, 3)
+                                   if (c := sum(i["level"] == n for i in r["items"]))) + "</p>")
+    if r["unchecked"]:
+        out.append(f"<h2>{esc(_('unchecked'))}</h2><ul>" + "".join(f"<li>{esc(_(u))}</li>" for u in r["unchecked"])
+                   + "</ul>")
+    out.append(f"<h2>{esc(_('files_state'))}</h2><table>" + "".join(
+        f"<tr><td>{esc(f['name'])}</td><td>{esc(_(f['state']))}</td></tr>" for f in r["files"]) + "</table>")
+    return "".join(out)
+
+
+class AssistantBox(QtWidgets.QWidget):
+    """Choose an assistant; it is asked a real question before it counts as ready."""
+    changed = QtCore.pyqtSignal()
+
+    def __init__(self, win):
+        super().__init__()
+        self.win, self.state = win, "ready"
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        self.group = QtWidgets.QButtonGroup(self)
+        for n, (who, key) in enumerate((("claude", "claude_sub"), ("agy", "agy_sub"), (None, "no_sub"))):
+            b = QtWidgets.QRadioButton(_(key))
+            b.setChecked("assistant" in settings and settings["assistant"] == who)
+            self.group.addButton(b, n)
+            v.addWidget(b)
+        self.note = label("", "dim")
+        v.addWidget(self.note)
+        self.get = button(_("get_it"), lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(SITES[self.who()])))
+        self.sign = button(_("sign_in"), self.sign_in)
+        self.again = button(_("again"), self.check)
+        v.addLayout(row(self.get, self.sign, self.again, None))
+        self.group.buttonClicked.connect(lambda b: self.check())
+        self.buttons("")
+        if self.group.checkedId() < 0:
+            self.state = "none"
+
+    def who(self):
+        return ("claude", "agy", None)[self.group.checkedId()]
+
+    def buttons(self, state):
+        self.get.setVisible(state == "missing")
+        self.sign.setVisible(state == "signed_out")
+        self.again.setVisible(state in ("missing", "signed_out"))
+
+    def check(self):
+        who = self.who()
+        self.state = "ready" if who is None else "checking"
+        self.buttons("")
+        self.note.setText("" if who is None else _("checking"))
+        self.changed.emit()
+        if who is None:
+            keep(assistant=None)
+            return
+        w = self.win.work(lambda w: engine.assistant_state(who, w.runner))
+        w.ended.connect(lambda state, error: self.answer(who, state or "signed_out"))
+        w.start()
+
+    def answer(self, who, state):
+        if who != self.who():
+            return
+        self.state = state
+        self.note.setText(_(state))
+        self.buttons(state)
+        if state == "ready":
+            keep(assistant=who)
+        self.changed.emit()
+
+    def sign_in(self):
+        who = self.who()
+        self.note.setText(_("sign_in_help"))
+        self.buttons("")
+        argv = [engine.which("claude"), "auth", "login"] if who == "claude" else [engine.which("agy"), "login"]
+        w = self.win.work(lambda w: w.runner.run(argv, timeout=300))
+        w.ended.connect(lambda *a: self.check() if who == self.who() else None)
+        w.start()
+
+
+class EngineBox(QtWidgets.QWidget):
+    changed = QtCore.pyqtSignal()
+
+    def __init__(self, win):
+        super().__init__()
+        self.win, self.done, self.error, self.worker = win, bool(engine.engine_python()), None, None
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        self.steps = Steps(engine.INSTALL_STEPS)
+        v.addWidget(self.steps)
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.setRange(0, 0)
+        v.addWidget(self.bar)
+        self.note = label("", "dim")
+        v.addWidget(self.note)
+        self.go = button(_("install"), self.start, True)
+        self.halt = button(_("stop"), lambda: self.worker.stop())
+        self.copy = button(_("copy_details"), lambda: QtWidgets.QApplication.clipboard().setText(
+            details(self.error, self.worker.runner)))
+        v.addLayout(row(self.go, self.halt, self.copy, None))
+        self.look()
+
+    def look(self, running=False):
+        self.bar.setVisible(running)
+        self.halt.setVisible(running)
+        self.go.setVisible(not running and not self.done)
+        self.copy.setVisible(bool(self.error))
+        if self.done:
+            self.steps.all_done()
+            self.note.setText(_("installed"))
+
+    def start(self):
+        self.error = None
+        self.note.setText("")
+        self.worker = w = self.win.work(lambda w: engine.install(
+            w.runner, lambda k: w.said.emit("step", k), lambda t: w.said.emit("line", t)))
+        w.said.connect(lambda kind, t: self.steps.at(t) if kind == "step" else self.note.setText(t[:110]))
+        w.ended.connect(self.end)
+        w.start()
+        self.look(True)
+
+    def end(self, result, error):
+        self.done = error is None
+        self.error = None if isinstance(error, engine.Stopped) else error
+        self.go.setText(_("retry"))
+        self.note.setText(_(getattr(error, "key", "install_failed")) if self.error else "")
+        self.look()
+        self.changed.emit()
+
+
+class Wizard(Page):
+    """The first start: one question per screen."""
+    PAGES = ("hello", "computer", "assistant", "privacy", "engine", "done")
+
+    def __init__(self, win, at=0):
+        super().__init__(win, width=640)
+        self.at = at
+        name = self.PAGES[at]
+        self.col.addWidget(label(f"{at + 1} / {len(self.PAGES)}", "dim"))
+        self.col.addWidget(label(_("w_" + name), "title"))
+        self.more = button(_("next"), self.forward, True)
+        self.body = QtWidgets.QVBoxLayout()
+        self.body.setSpacing(14)
+        self.col.addLayout(self.body)
+        getattr(self, name)()
+        self.col.addStretch(1)
+        self.foot = row(button(_("back"), self.backward), None) if at else row(None)
+        self.foot.addWidget(self.more)
+        self.col.addLayout(self.foot)
+
+    def turn(self, at):
+        self.win.show_page(Wizard(self.win, at))
+
+    def forward(self):
+        if self.at == len(self.PAGES) - 1:
+            self.finish()
+        else:
+            self.turn(self.at + 1)
+
+    def backward(self):
+        self.turn(self.at - 1)
+
+    def hello(self):
+        self.body.addWidget(language_box(lambda: self.turn(0)))
+        self.body.addWidget(label(_("w_hello_text")))
+
+    def computer(self):
+        self.disk, self.net = label(_("checking")), label("")
+        self.redo = button(_("again"), self.look)
+        for w in (self.disk, self.net):
+            self.body.addWidget(w)
+        self.body.addLayout(row(self.redo, None))
+        QtCore.QTimer.singleShot(0, self.look)
+
+    def look(self):
+        self.more.setEnabled(False)
+        self.redo.hide()
+        w = self.win.work(lambda w: (engine.free_gb(), engine.online()))
+
+        def end(result, error):
+            gb, net = result or (0, False)
+            room = gb >= engine.NEED_GB or bool(engine.engine_python())
+            self.disk.setText(("✓  " + _("ok_disk", int(gb))) if room else "✗  " + _("bad_disk", int(gb), engine.NEED_GB))
+            self.net.setText("✓  " + _("ok_net") if net else "✗  " + _("bad_net"))
+            self.more.setEnabled(room and net)
+            self.redo.setVisible(not (room and net))
+        w.ended.connect(end)
+        w.start()
+
+    def assistant(self):
+        self.body.addWidget(label(_("w_assistant_text")))
+        box = AssistantBox(self.win)
+        box.changed.connect(lambda: self.more.setEnabled(box.state == "ready"))
+        self.more.setEnabled(box.state == "ready")
+        self.body.addWidget(box)
+
+    def privacy(self):
+        self.body.addWidget(label(_("w_privacy_text")))
+        self.body.addLayout(row(button(_("licence"), lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(LICENCE))), None))
+        yes = QtWidgets.QCheckBox(_("understood"))
+        yes.setChecked(bool(settings.get("understood")))
+        self.more.setEnabled(yes.isChecked())
+        yes.toggled.connect(lambda on: (keep(understood=on), self.more.setEnabled(on)))
+        self.body.addWidget(yes)
+
+    def engine(self):
+        self.body.addWidget(label(_("w_engine_text")))
+        box = EngineBox(self.win)
+        box.changed.connect(lambda: self.more.setEnabled(box.done))
+        self.more.setEnabled(box.done)
+        self.body.addWidget(box)
+
+    def done(self):
+        self.body.addWidget(label(_("w_done_text")))
+        self.more.setText(_("try_example"))
+        self.body.addLayout(row(button(_("skip"), lambda: (keep(set_up=True), self.win.go_home())), None))
+
+    def finish(self):
+        keep(set_up=True)
+        self.win.start(engine.sort_files([HERE / "tests/sample.csv"]), None)
+
+
+def language_box(after):
+    box = QtWidgets.QComboBox()
+    box.setAccessibleName(_("language"))
+    for code, name in LANGS.items():
+        box.addItem(name, code)
+    box.setCurrentIndex(ORDER.index(lang()))
+    box.activated.connect(lambda i: (keep(lang=box.itemData(i)), after()))
+    return box
+
+
+def theme():
+    return settings.get("theme") if settings.get("theme") in THEMES else "SAUGE"
+
+
+class Settings(Page):
+    def __init__(self, win):
+        super().__init__(win, _("settings"), 640)
+        colours = QtWidgets.QComboBox()
+        colours.setAccessibleName(_("colours"))
+        for k in THEMES:
+            colours.addItem(_(k), k)
+        colours.setCurrentIndex(list(THEMES).index(theme()))
+        colours.activated.connect(lambda i: (keep(theme=colours.itemData(i)), win.paint()))
+        for key, w in (("language", language_box(lambda: win.show_page(Settings(win)))), ("colours", colours),
+                       ("assistant", AssistantBox(win))):
+            self.col.addWidget(label(_(key), "head"))
+            self.col.addWidget(w)
+        self.col.addStretch(1)
+        self.col.addLayout(row(button(_("back"), win.go_home), None,
+                               button(_("check_install"), lambda: win.show_page(Wizard(win, 1)))))
+
+
+def drawn(name, colour, points):
+    """A small line drawing for the style sheet, which only takes files."""
+    folder = engine.home() / "drawn"
+    folder.mkdir(parents=True, exist_ok=True)
+    f = folder / f"{name}-{colour[1:]}.png"
+    if not f.exists():
+        pix = QtGui.QPixmap(48, 48)
+        pix.fill(Qt.transparent)
+        p = QtGui.QPainter(pix)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.setPen(QtGui.QPen(QtGui.QColor(colour), 6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(*q) for q in points]))
+        p.end()
+        pix.save(str(f))
+    return f.as_posix()
+
+
+def tick(colour):
+    return drawn("tick", colour, ((10, 25), (20, 35), (38, 14)))
+
+
+def arrow(colour):
+    return drawn("arrow", colour, ((10, 17), (24, 31), (38, 17)))
+
+
+class Window(QtWidgets.QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Academic Audit")
+        self.resize(1000, 740)
+        self.setMinimumSize(620, 520)
+        self.works = []
+        self.paint()
+        self.go_home() if settings.get("set_up") else self.show_page(Wizard(self))
+
+    def paint(self):
+        bg, fg, accent, on, card, press = THEMES[theme()]
+        line = QtGui.QColor(fg)
+        line = f"rgba({line.red()},{line.green()},{line.blue()},%s)"
+        self.setStyleSheet(f"""
+            * {{ font-family: Roboto; font-size: 15px; color: {fg}; }}
+            QMainWindow, QScrollArea, QScrollArea > QWidget > QWidget, QDialog {{ background: {bg}; }}
+            QLabel#title {{ font-size: 27px; font-weight: 300; }}
+            QLabel#big {{ font-size: 21px; }}
+            QLabel#head {{ font-size: 17px; font-weight: 500; margin-top: 8px; }}
+            QLabel#step {{ font-size: 16px; padding: 4px 0; }}
+            QLabel#dim {{ color: {line % 0.75}; }}
+            QLabel#warn {{ font-weight: 500; }}
+            QFrame#drop {{ background: {card}; border: 2px dashed {accent}; border-radius: 14px; }}
+            QFrame#card, QListWidget, QTextBrowser {{ background: {card}; border: 1px solid {line % 0.18}; border-radius: 10px; }}
+            QListWidget::item {{ padding: 9px 10px; border-radius: 8px; }}
+            QListWidget::item:hover {{ background: {press}; }}
+            QListWidget::item:selected {{ background: {accent}; color: {on}; }}
+            QListWidget::item:disabled {{ background: transparent; color: {fg}; }}
+            QTextBrowser {{ padding: 12px; }}
+            QPushButton, QComboBox {{ background: {card}; border: 1px solid {line % 0.35}; border-radius: 9px; padding: 8px 16px; }}
+            QPushButton:hover, QComboBox:hover {{ background: {press}; }}
+            QPushButton:focus, QComboBox:focus, QListWidget:focus {{ border: 2px solid {accent}; }}
+            QPushButton#main {{ background: {accent}; color: {on}; border: 1px solid {accent}; font-weight: 500; }}
+            QPushButton#main:focus {{ border: 2px solid {fg}; }}
+            QPushButton:disabled, QPushButton#main:disabled {{ background: transparent; color: {line % 0.45}; border-color: {line % 0.2}; }}
+            QComboBox QAbstractItemView {{ background: {card}; selection-background-color: {accent}; selection-color: {on}; }}
+            QProgressBar {{ background: {card}; border: 1px solid {line % 0.2}; border-radius: 5px; max-height: 9px; }}
+            QProgressBar::chunk {{ background: {accent}; border-radius: 4px; }}
+            QRadioButton::indicator, QCheckBox::indicator {{ width: 16px; height: 16px; border: 2px solid {fg}; background: {card}; }}
+            QRadioButton::indicator {{ border-radius: 10px; }}
+            QCheckBox::indicator {{ border-radius: 4px; }}
+            QRadioButton::indicator:checked {{ background: qradialgradient(cx:.5, cy:.5, radius:.5, fx:.5, fy:.5,
+                stop:0 {accent}, stop:.55 {accent}, stop:.65 {card}, stop:1 {card}); border-color: {accent}; }}
+            QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent}; image: url("{tick(on)}"); }}
+            QRadioButton:focus, QCheckBox:focus {{ text-decoration: underline; }}
+            QComboBox {{ padding-right: 34px; }}
+            QComboBox::drop-down {{ border: none; width: 30px; }}
+            QComboBox::down-arrow {{ image: url("{arrow(fg)}"); width: 12px; height: 12px; }}
+            QScrollBar {{ background: transparent; border: none; }}
+            QScrollBar:vertical {{ width: 10px; }}
+            QScrollBar:horizontal {{ height: 10px; }}
+            QScrollBar::handle {{ background: {line % 0.35}; border-radius: 4px; min-height: 30px; min-width: 30px; }}
+            QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+            QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+            QSplitter::handle {{ background: transparent; width: 10px; }}""")
+
+    def work(self, job):
+        w = Work(self, job)
+        self.works.append(w)
+        w.finished.connect(lambda: self.works.remove(w))
+        return w
+
+    def show_page(self, page):
+        self.setCentralWidget(page)                # deletes the page before it
+
+    def go_home(self):
+        self.show_page(Home(self))
+
+    def take_files(self, names):
+        files = engine.sort_files(names)
+        if files:
+            self.show_page(Files(self, files))
+
+    def start(self, files, who):
+        self.show_page(Progress(self, files, who))
+
+    def show_report(self, case, report):
+        self.show_page(Report(self, case, report))
+
+    def closeEvent(self, e):
+        for w in list(self.works):
+            w.stop()
+        for w in list(self.works):
+            w.wait(5000)
+        e.accept()
+
+
+def main():
+    app = QtWidgets.QApplication(sys.argv)
+    app.setApplicationName("Academic Audit")
+    app.setDesktopFileName("academic-audit")
+    for f in (HERE / "packaging/fonts").glob("*.ttf"):
+        QtGui.QFontDatabase.addApplicationFont(str(f))
+    win = Window()
+    win.show()
+    if len(sys.argv) > 1:
+        win.take_files([a for a in sys.argv[1:] if os.path.exists(a)])
+    return app.exec_()
+
+
+if __name__ == "__main__":
+    QtWidgets.QApplication.setAttribute(Qt.AA_EnableHighDpiScaling)
+    QtWidgets.QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps)
+    sys.exit(main())

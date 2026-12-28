@@ -1,0 +1,82 @@
+"""The window without a screen: every page in every language, and one real data check.
+ACADEMIC_AUDIT_ENGINE must name an engine's Python. SHOTS=folder keeps pictures."""
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["ACADEMIC_AUDIT_HOME"] = tempfile.mkdtemp(prefix="aa-test-")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import academic_audit as a
+from PyQt5 import QtGui, QtWidgets
+
+errors = []
+sys.excepthook = lambda *e: (errors.append(e), sys.__excepthook__(*e))
+app = QtWidgets.QApplication([])
+for f in (a.HERE / "packaging/fonts").glob("*.ttf"):
+    QtGui.QFontDatabase.addApplicationFont(str(f))
+a.engine.assistant_state = lambda who, run: "ready"
+a.engine.online = lambda: True
+shots = os.environ.get("SHOTS")
+
+
+def settle(until=lambda: False, limit=0.25):
+    t = time.time()
+    while time.time() - t < limit and not until():
+        app.processEvents()
+        time.sleep(.01)
+
+
+def shot(win, name):
+    settle()
+    page = win.centralWidget()
+    for w in page.findChildren(QtWidgets.QPushButton):
+        if w.isVisible():
+            assert w.width() >= w.sizeHint().width() - 1, (a.lang(), name, w.text(), "cut")
+    if shots:
+        win.grab().save(f"{shots}/{a.lang()}-{name}.png")
+
+
+sample = a.HERE / "tests/sample.csv"
+paper = Path(os.environ["ACADEMIC_AUDIT_HOME"]) / "Smith 2020.pdf"
+supp = paper.with_name("Smith 2020 supplement.pdf")
+odd = paper.with_name("notes.xyz")
+for p in (paper, supp, odd):
+    p.write_bytes(b"%PDF-1.4 " + p.name.encode())
+a.settings["assistant"] = "claude"
+win = a.Window()
+win.show()
+for code in (os.environ.get("LANGS_ONLY") or ",".join(a.LANGS)).split(","):
+    a.keep(lang=code)
+    for n, name in enumerate(a.Wizard.PAGES):
+        win.show_page(a.Wizard(win, n))
+        shot(win, f"{n + 1}-{name}")
+    win.go_home()
+    shot(win, "7-home")
+    win.take_files([str(p) for p in (paper, supp, sample, odd)])
+    roles = {f["name"]: f["role"] for f in win.centralWidget().files}
+    assert roles == {paper.name: "article", supp.name: "supplement", "sample.csv": "data", odd.name: "unread"}, roles
+    shot(win, "8-files")
+    win.show_page(a.Settings(win))
+    shot(win, "9-settings")
+    win.start(a.engine.sort_files([sample]), None)
+    settle(lambda: isinstance(win.centralWidget(), a.Report), 60)
+    page = win.centralWidget()
+    assert isinstance(page, a.Report), page
+    assert [i["kind"] for i in page.report["items"]] == ["copied_block"]
+    page.list.setCurrentRow(2)
+    shot(win, "10-report")
+    a.save_pdf(page.report, page.name, str(page.case / "r.pdf"))
+    assert (page.case / "r.pdf").read_bytes()[:4] == b"%PDF"
+    for kind, n in {"flat_with_hard_stop": {"n": 13488, "min": 8.0, "max": 49997.0, "ceiling": 50000.0, "ks_p": .8},
+                    "rounding_vanishes": {"round_hundreds_first": .1455, "round_hundreds_second": .0113},
+                    "mixed_fonts": {"fonts": {"Cambria": 6744, "Calibri": 6744}},
+                    "repeated_identifier": {"repeated": [13, 49], "n": 101},
+                    "rows_out_of_order": {"identifiers": [64, 51], "n": 101, "blocks": 3}}.items():
+        text = a.one({"kind": kind, "source": "data", "numbers": n, "file": "f", "sheet": "", "columns": ["x"], "rows": []})
+        assert "{" not in text.replace("body{", ""), text
+win.close()
+assert not errors
+print("ok")

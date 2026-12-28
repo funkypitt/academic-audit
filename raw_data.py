@@ -289,6 +289,28 @@ def check(path) -> dict:
             "findings": [f for t in tables for c in CHECKS for f in c(t)]}
 
 
+def convert(path, folder) -> list[str]:
+    """CSV copies of what the review engine cannot open; the original is never touched."""
+    out = []
+    for t in read(path):
+        name = re.sub(r"[^\w.-]+", "_", Path(path).stem + (f"_{t.sheet}" if t.sheet else "")) + ".csv"
+        with open(Path(folder) / name, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(t.header)
+            w.writerows([["" if _empty(x) else x for x in r] for r in t.rows])
+        out.append(name)
+    return out
+
+
 if __name__ == "__main__":
-    for p in sys.argv[1:]:
-        print(json.dumps(check(p), ensure_ascii=False, indent=1, default=str))
+    # raw_data.py [--convert FOLDER] FILE...  -> one JSON object per line, one line per file
+    import warnings
+    warnings.filterwarnings("ignore")
+    args, into = sys.argv[1:], None
+    if args[:1] == ["--convert"]:
+        into, args = args[1], args[2:]
+    for p in args:
+        result = check(p)
+        if into and result["state"] == "read" and Path(p).suffix.lower() in (".xls", ".sav", ".dta"):
+            result["converted"] = convert(p, into)
+        print(json.dumps(result, ensure_ascii=False, default=str), flush=True)
