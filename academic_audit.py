@@ -12,13 +12,14 @@ from PyQt5 import QtCore, QtGui, QtPrintSupport, QtWidgets
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engine
-from words import LANGS, ORDER, W
+from words import LANGS, ORDER, W, described
 
 VERSION = "0.1.0"
 Qt = QtCore.Qt
 HERE = Path(__file__).resolve().parent
-SITES = {"claude": "https://claude.com/product/claude-code", "agy": "https://antigravity.google/"}
-NAMES = {"claude": "Claude", "agy": "Gemini"}
+SITES = {"claude": "https://claude.com/product/claude-code", "agy": "https://antigravity.google/",
+         "local": "https://lmstudio.ai/"}
+NAMES = {"claude": "Claude", "agy": "Gemini", "local": "local"}
 FIRMS = {"claude": "Anthropic", "agy": "Google"}
 LICENCE = f"https://github.com/{engine.TOOLKIT}/blob/main/LICENSE"
 # The Reader's palettes: bg, fg, accent, text on accent, card, pressed
@@ -232,7 +233,7 @@ class Files(Page):
         self.col.addWidget(area, 1)
         self.col.addWidget(label(_("which_check"), "head"))
         who = settings.get("assistant")
-        self.full = self.radio(_("full", NAMES.get(who, ""), FIRMS.get(who, ""))) if who else None
+        self.full = self.radio(_("full_local") if who == "local" else _("full", NAMES.get(who, ""), FIRMS.get(who, ""))) if who else None
         self.quick = self.radio(_("quick"))
         (self.full if self.full and any(f["role"] == "article" for f in files) else self.quick).setChecked(True)
         self.warn = label("", "warn")
@@ -494,26 +495,7 @@ WIDE = 560
 
 
 def observed(i):
-    """The program's own numbers, in a sentence no assistant has touched."""
-    out = []
-    for numbers in [c["numbers"] for c in i["cases"]] if i.get("cases") else [i["evidence"]]:
-        n = {k: number(v) for k, v in numbers.items()}
-        if i["kind"] == "rounding_vanishes":
-            n.update(a=f"{100 * numbers['round_hundreds_first']:.1f}", b=f"{100 * numbers['round_hundreds_second']:.1f}")
-        out.append(_("see_" + i["kind"]).format(**n))
-    return "\n".join(out)
-
-
-def number(v):
-    if isinstance(v, dict):
-        return ", ".join(f"{k}: {number(x)}" for k, x in v.items())
-    if isinstance(v, list):
-        return ", ".join(map(number, v))
-    if isinstance(v, float):
-        return QtCore.QLocale(lang()).toString(round(v)) if abs(v) >= 1000 else f"{v:.4g}"
-    if isinstance(v, int) and abs(v) >= 10000:
-        return QtCore.QLocale(lang()).toString(v)
-    return str(v)
+    return described(i, lang())
 
 
 def overview(r):
@@ -546,7 +528,8 @@ class AssistantBox(QtWidgets.QWidget):
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         self.group = QtWidgets.QButtonGroup(self)
-        for n, (who, key) in enumerate((("claude", "claude_sub"), ("agy", "agy_sub"), (None, "no_sub"))):
+        for n, (who, key) in enumerate((("claude", "claude_sub"), ("agy", "agy_sub"), ("local", "local_sub"),
+                                         (None, "no_sub"))):
             b = QtWidgets.QRadioButton(_(key))
             b.setChecked("assistant" in settings and settings["assistant"] == who)
             self.group.addButton(b, n)
@@ -563,18 +546,18 @@ class AssistantBox(QtWidgets.QWidget):
             self.state = "none"
 
     def who(self):
-        return ("claude", "agy", None)[self.group.checkedId()]
+        return ("claude", "agy", "local", None)[self.group.checkedId()]
 
     def buttons(self, state):
-        self.get.setVisible(state == "missing")
+        self.get.setVisible(state in ("missing", "local_missing"))
         self.sign.setVisible(state == "signed_out")
-        self.again.setVisible(state in ("missing", "signed_out"))
+        self.again.setVisible(state in ("missing", "signed_out", "local_missing"))
 
     def check(self):
         who = self.who()
         self.state = "ready" if who is None else "checking"
         self.buttons("")
-        self.note.setText("" if who is None else _("checking"))
+        self.note.setText("" if who is None else _("checking_local" if who == "local" else "checking"))
         self.changed.emit()
         if who is None:
             keep(assistant=None)
