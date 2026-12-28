@@ -800,12 +800,12 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
         elif server:
             # the toolkit's own agent loop, spoken to by the same chat language; its key is only a word here
             engine = ["--backend", "openrouter", "--model", server["model"], "--pipeline",
-                      "full" if local_depth(server) == "whole" else "proofreading_only"]
+                      HERE / "packaging/whole_review.yaml" if local_depth(server) == "whole" else "proofreading_only"]
         else:
             engine = ["--backend", "antigravity"] + (["--model", m] if (m := agy_model(run)) else [])
         path = os.pathsep.join([str(py.parent), clean_env()["PATH"]])
         code, out = run.run([py, "-m", "forensic_metascience_ai_toolkit.cli", "analyze", work, *engine, "--verbose",
-                             "--no-pdf", "--no-bundle", "--no-image-forensics", *extra], line=tell,
+                             "--no-pdf", "--no-bundle", *([] if server else ["--no-image-forensics"]), *extra], line=tell,
                             timeout=3 * 3600, cwd=case,
                             env=clean_env(PATH=path, METASCIENCE_NO_DB_PUSH="1", BROWSER="true", **({
                                 "OPENROUTER_BASE_URL": server["url"] + "/v1", "OPENROUTER_API_KEY": "local",
@@ -938,7 +938,7 @@ def run_tools(case: Path, files: list[dict], tables: list[Path], report: dict, r
         # Its image scanners read picture files, never the PDF's own: they get the ones taken out above.
         shots = [p for p in sorted(pics.glob("*.png")) if not p.name.startswith("alike_")][:60]
         given = [*pdfs[:6], *loose, *shots, *texts, *tables]
-        return call("audit_science", [py, HERE / "adapters/audit_science.py", d, *given], 900) if given else \
+        return call("audit_science", [py, HERE / "adapters/audit_science.py", d, case / "science", *given], 900) if given else \
             ("nothing_to_check", "", {})
 
     def seeds():
@@ -1025,7 +1025,8 @@ def double_check(case: Path, report: dict, results: dict, who: str, lang_name: s
                                                                       for f in i["files"])}
         text = json.dumps(data, ensure_ascii=False, default=str)[:150000]
         look = ("Each signal has a picture, a path relative to your folder: open every one with your file reading tool "
-                "before judging it. The panels in it are numbered.") if pictures else ""
+                "before judging it. The panels in it are numbered; 1A and 1B are the two regions a program found alike, with a "
+                "margin around them.") if pictures else ""
         try:
             m = re.search(r"\{.*\}", ask(who, CHECK.format(pictures=look, lang=lang_name, data=text), run, 900,
                                          case if pictures else None), re.S)
@@ -1096,7 +1097,7 @@ def local_double_check(case, report, seen, samples, lang_name, run) -> None:
         data = {k: i.get(k) for k in ("kind", "files", "cases", "evidence") if i.get(k)}
         if not pic:
             data["tables"] = {n: t[:1] for n, t in samples.items() if n in i["files"]}
-        look = "Look at the picture: its panels are numbered; compare shapes, edges and small spots.\n" if pic else ""
+        look = "Look at the picture: its panels are numbered (1A and 1B: two regions a program found alike); compare shapes, edges and small spots.\n" if pic else ""
         try:
             if i.get("picture") and not pic:
                 raise Failed("assistant_failed", "this model does not see pictures")

@@ -1,0 +1,10 @@
+# The toolkit's complete review without its image module: Academic Audit compares the figures itself.
+schema_version: 1
+name: whole_review
+description: Both analysts, text forensics, adjudicator.
+modules:
+  - use: tools_agent
+    tools: all
+  - use: scientific_proofreading_agent
+  - use: text_forensics
+  - use: adjudicator
