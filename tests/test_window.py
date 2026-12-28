@@ -65,17 +65,21 @@ for code in (os.environ.get("LANGS_ONLY") or ",".join(a.LANGS)).split(","):
     settle(lambda: isinstance(win.centralWidget(), a.Report), 60)
     page = win.centralWidget()
     assert isinstance(page, a.Report), page
-    assert [i["kind"] for i in page.report["items"]] == ["copied_block"]
+    kinds = [i["kind"] for i in page.report["items"]]
+    assert kinds[0] == "copied_block", kinds
+    states = {c["check"]: c["state"] for c in page.report["coverage"]}
+    assert states["raw_data"] == "done" and states["panels"] == "nothing_to_check" and "failed" not in states.values(), states
     page.list.setCurrentRow(2)
     shot(win, "10-report")
-    a.save_pdf(page.report, page.name, str(page.case / "r.pdf"))
+    a.save_pdf(page.report, page.name, str(page.case / "r.pdf"), page.case)
     assert (page.case / "r.pdf").read_bytes()[:4] == b"%PDF"
     for kind, n in {"flat_with_hard_stop": {"n": 13488, "min": 8.0, "max": 49997.0, "ceiling": 50000.0, "ks_p": .8},
                     "rounding_vanishes": {"round_hundreds_first": .1455, "round_hundreds_second": .0113},
                     "mixed_fonts": {"fonts": {"Cambria": 6744, "Calibri": 6744}},
                     "repeated_identifier": {"repeated": [13, 49], "n": 101},
                     "rows_out_of_order": {"identifiers": [64, 51], "n": 101, "blocks": 3}}.items():
-        text = a.one({"kind": kind, "source": "data", "numbers": n, "file": "f", "sheet": "", "columns": ["x"], "rows": []})
+        text = a.one({"kind": kind, "source": "data", "files": ["f"],
+                      "cases": [{"numbers": n, "sheet": "", "columns": ["x"], "rows": []}]})
         assert "{" not in text.replace("body{", ""), text
 win.close()
 assert not errors

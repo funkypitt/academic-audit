@@ -217,7 +217,7 @@ class Files(Page):
             if f["role"] == "unread":
                 h.addWidget(label(_("unread"), "dim", False))
             else:
-                roles = ["data"] if f["role"] == "data" else ["article", "supplement"]
+                roles = [f["role"]] if f["role"] in ("data", "figure") else ["article", "supplement"]
                 pick = QtWidgets.QComboBox()
                 pick.setAccessibleName(f["name"])
                 for r in roles:
@@ -257,7 +257,7 @@ class Files(Page):
 
     def start(self):
         full = bool(self.full and self.full.isChecked())
-        if not full and not any(f["role"] == "data" for f in self.files):
+        if not full and not any(f["role"] in ("data", "figure") or f["name"].lower().endswith(".pdf") for f in self.files):
             self.warn.setText(_("no_data"))
             self.warn.show()
             return
@@ -295,7 +295,7 @@ class Progress(Page):
     def __init__(self, win, files, who):
         super().__init__(win, _("working"))
         self.col.addWidget(label(_("working_help"), "dim"))
-        self.steps = Steps(["doing_data"] + (["doing_review", "doing_words"] if who else []))
+        self.steps = Steps(["doing_data", "doing_tools"] + (["doing_review", "doing_double_check", "doing_words"] if who else []))
         self.col.addWidget(self.steps)
         bar = QtWidgets.QProgressBar()
         bar.setRange(0, 0)
@@ -354,7 +354,8 @@ class Trouble(Page):
 
 
 def title_of(i):
-    return (i.get("words") or {}).get("title") or (_(i["kind"]) if i["source"] == "data" else i.get("title", ""))
+    known = i["kind"] if i["kind"] in W else "tool_signal"
+    return (i.get("words") or {}).get("title") or (i.get("title", "") if i["source"] == "paper" else _(known))
 
 
 class Report(Page):
@@ -375,13 +376,14 @@ class Report(Page):
         self.list.setAccessibleName(_("report"))
         self.view = QtWidgets.QTextBrowser()
         self.view.setOpenLinks(False)
+        self.view.setSearchPaths([str(case)])
         split.addWidget(self.list)
         split.addWidget(self.view)
         split.setSizes([360, 700])
         split.setChildrenCollapsible(False)
         self.col.addWidget(split, 1)
         self.add(_("overview"), "overview")
-        for level in (1, 2, 3):
+        for level in (1, 2, 3, 4):
             items = [i for i in report["items"] if i["level"] == level]
             if items:
                 h = QtWidgets.QListWidgetItem(f"{_('level%d' % level)} ({len(items)})")
@@ -412,10 +414,10 @@ class Report(Page):
         to, _f = QtWidgets.QFileDialog.getSaveFileName(self, _("save_pdf"), str(self.case / (Path(self.name).stem
                                                        + " - Academic Audit.pdf")), "PDF (*.pdf)")
         if to:
-            save_pdf(self.report, self.name, to)
+            save_pdf(self.report, self.name, to, self.case)
 
 
-def save_pdf(report, name, to):
+def save_pdf(report, name, to, case):
     p = QtPrintSupport.QPrinter(QtPrintSupport.QPrinter.HighResolution)
     p.setOutputFormat(QtPrintSupport.QPrinter.PdfFormat)
     p.setPageSize(QtPrintSupport.QPrinter.A4)
@@ -433,6 +435,7 @@ def save_pdf(report, name, to):
                      f"https://github.com/{engine.TOOLKIT}</p>")
     d = QtGui.QTextDocument()
     d.setDefaultFont(QtGui.QFont("Roboto", 10))
+    d.setMetaInformation(QtGui.QTextDocument.DocumentUrl, QtCore.QUrl.fromLocalFile(str(case) + "/").toString())
     d.setHtml("".join(parts))
     d.print_(p)
 
@@ -454,33 +457,51 @@ def one(i):
     def part(key, text):
         if text:
             out.append(f"<h2>{esc(_(key))}</h2><p>{esc(text)}</p>")
-    part("seen", w.get("plain") or i.get("text", "") or observed(i))
-    part("innocent", w.get("innocent") or (_("inn_" + i["kind"]) if i["source"] == "data" else ""))
+    own = "see_" + i["kind"] in W and i["source"] != "paper"
+    part("seen", w.get("plain") or i.get("text", "") or (observed(i) if own else ""))
+    if i.get("picture"):
+        size = QtGui.QImageReader(i["picture"]).size()
+        out.append(f'<p><img src="{esc(i["picture"])}" width="{WIDE if size.width() < 0 else min(WIDE, size.width())}"></p>')
+    c = i.get("check")
+    part("second_look", f"{_(c['verdict'])} {c['reason']}" if c else _("not_checked_twice") if i["source"] == "tool" else "")
+    part("innocent", w.get("innocent") or (_("inn_" + i["kind"]) if own else ""))
     part("to_settle", w.get("next", ""))
     out.append(f"<h2>{esc(_('evidence'))}</h2>")
-    if i["source"] == "data":
-        if w:
-            out.append(f"<p>{esc(observed(i))}</p>")
-        cells = [("file", i["file"] + (f" · {i['sheet']}" if i["sheet"] else "")),
-                 ("columns", " · ".join(c for c in i["columns"] if c != "minus"))]
-        out.append("<table>" + "".join(f"<tr><td>{esc(_(k))}</td><td>{esc(v)}</td></tr>" for k, v in cells) + "</table>")
-        if i["rows"]:
-            part("rows", ", ".join(map(str, i["rows"])))
-    else:
+    if i["source"] == "paper":
         if i.get("where"):
             out.append(f"<p>{esc(i['where'])}</p>")
         part("quote", f"“{i['quote']}”" if i.get("quote") else "")
         if w and i.get("text"):
             out.append(f"<p><i>{esc(i['text'])}</i></p>")
+        return "".join(out)
+    if w and own:
+        out.append(f"<p>{esc(observed(i))}</p>")
+    cells = [("file", ", ".join(i["files"]))]
+    if i["source"] == "tool":
+        cells.append(("tool", f"{_('c_' + i['tool'])} · {i['kind']}"))
+    for c in i.get("cases", []):
+        cells.append(("columns", (f"{c['sheet']} · " if c["sheet"] else "")
+                      + " · ".join(x for x in c["columns"] if x != "minus")))
+        if c["rows"]:
+            cells.append(("rows", ", ".join(map(str, c["rows"]))))
+    out.append("<table>" + "".join(f"<tr><td>{esc(_(k))}</td><td>{esc(v)}</td></tr>" for k, v in cells) + "</table>")
+    if i["source"] == "tool" and not own:
+        out.append(f"<p><small>{esc(json.dumps(i['evidence'], ensure_ascii=False)[:1200])}</small></p>")
     return "".join(out)
+
+
+WIDE = 560
 
 
 def observed(i):
     """The program's own numbers, in a sentence no assistant has touched."""
-    n = {k: number(v) for k, v in i["numbers"].items()}
-    if i["kind"] == "rounding_vanishes":
-        n.update(a=f"{100 * i['numbers']['round_hundreds_first']:.1f}", b=f"{100 * i['numbers']['round_hundreds_second']:.1f}")
-    return _("see_" + i["kind"]).format(**n)
+    out = []
+    for numbers in [c["numbers"] for c in i["cases"]] if i.get("cases") else [i["evidence"]]:
+        n = {k: number(v) for k, v in numbers.items()}
+        if i["kind"] == "rounding_vanishes":
+            n.update(a=f"{100 * numbers['round_hundreds_first']:.1f}", b=f"{100 * numbers['round_hundreds_second']:.1f}")
+        out.append(_("see_" + i["kind"]).format(**n))
+    return "\n".join(out)
 
 
 def number(v):
@@ -499,13 +520,17 @@ def overview(r):
     out = [f"<h1>{esc(_('overview'))}</h1>"]
     if r.get("summary"):
         out.append(f"<p>{esc(r['summary'])}</p>")
-    if not r["items"]:
+    if not any(i["level"] < 4 for i in r["items"]):
         out.append(f"<p>{esc(_('nothing_found'))}</p>")
-    out.append("<p>" + "<br>".join(f"{esc(_('level%d' % n))}: {c}" for n in (1, 2, 3)
+    out.append("<p>" + "<br>".join(f"{esc(_('level%d' % n))}: {c}" for n in (1, 2, 3, 4)
                                    if (c := sum(i["level"] == n for i in r["items"]))) + "</p>")
     if r["unchecked"]:
         out.append(f"<h2>{esc(_('unchecked'))}</h2><ul>" + "".join(f"<li>{esc(_(u))}</li>" for u in r["unchecked"])
                    + "</ul>")
+    if r.get("coverage"):
+        out.append(f"<h2>{esc(_('coverage'))}</h2><table>" + "".join(
+            f"<tr><td>{esc(_('c_' + c['check']))}</td><td>{esc(_('s_' + c['state']))}</td></tr>" for c in r["coverage"])
+            + "</table>")
     out.append(f"<h2>{esc(_('files_state'))}</h2><table>" + "".join(
         f"<tr><td>{esc(f['name'])}</td><td>{esc(_(f['state']))}</td></tr>" for f in r["files"]) + "</table>")
     return "".join(out)

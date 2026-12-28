@@ -286,6 +286,8 @@ def check(path) -> dict:
                 "tables": [], "findings": []}
     return {"file": Path(path).name, "state": "read",
             "tables": [{"sheet": t.sheet, "rows": len(t.rows), "columns": len(t.header)} for t in tables],
+            "samples": [{"sheet": t.sheet, "header": t.header[:40], "first_rows": [r[:40] for r in t.rows[:8]]}
+                        for t in tables[:6]],
             "findings": [f for t in tables for c in CHECKS for f in c(t)]}
 
 
