@@ -34,6 +34,7 @@ def shot(win, name):
     page = win.centralWidget()
     for w in page.findChildren(QtWidgets.QPushButton):
         if w.isVisible():
+            assert w.height() >= w.sizeHint().height() - 1, (a.lang(), name, w.text(), "squeezed")
             assert w.width() >= w.sizeHint().width() - 1, (a.lang(), name, w.text(), "cut")
     if shots:
         win.grab().save(f"{shots}/{a.lang()}-{name}.png")
@@ -61,6 +62,13 @@ for code in (os.environ.get("LANGS_ONLY") or ",".join(a.LANGS)).split(","):
     shot(win, "8-files")
     win.show_page(a.Settings(win))
     shot(win, "9-settings")
+    box = win.centralWidget().findChild(a.AssistantBox)
+    box.group.button(2).setChecked(True)
+    box.buttons("")
+    box.local_answer({"models": ["/m/qwen-big.gguf", "other"], "model": "/m/qwen-big.gguf", "context": 131072,
+                      "sees": False}, None)
+    shot(win, "9b-local")
+    a.keep(assistant="claude")
     win.start(a.engine.sort_files([sample]), None)
     settle(lambda: isinstance(win.centralWidget(), a.Report), 60)
     page = win.centralWidget()

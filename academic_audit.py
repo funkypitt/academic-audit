@@ -116,6 +116,20 @@ class Page(QtWidgets.QWidget):
             self.col.addWidget(label(title, "title"))
 
 
+def scrolled(space=14):
+    """(area, column): a column that scrolls when the window is too small for it, never squeezes."""
+    area, inner = QtWidgets.QScrollArea(), QtWidgets.QWidget()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QtWidgets.QFrame.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    area.setFocusPolicy(Qt.NoFocus)
+    col = QtWidgets.QVBoxLayout(inner)
+    col.setContentsMargins(0, 0, 12, 0)
+    col.setSpacing(space)
+    area.setWidget(inner)
+    return area, col
+
+
 class Drop(QtWidgets.QFrame):
     dropped = QtCore.pyqtSignal(list)
 
@@ -534,6 +548,22 @@ class AssistantBox(QtWidgets.QWidget):
             b.setChecked("assistant" in settings and settings["assistant"] == who)
             self.group.addButton(b, n)
             v.addWidget(b)
+        self.mine = QtWidgets.QWidget()                 # my own model: where, and which
+        form = QtWidgets.QVBoxLayout(self.mine)
+        form.setContentsMargins(26, 0, 0, 0)
+        form.addWidget(label(_("local_where"), "dim"))
+        self.where = QtWidgets.QLineEdit(settings.get("local_url", ""))
+        self.where.setPlaceholderText("192.168.1.20:8093")
+        self.where.setAccessibleName(_("local_where"))
+        self.where.returnPressed.connect(self.check)
+        go = button(_("again"), self.check)
+        form.addLayout(row(self.where, go))
+        self.models = QtWidgets.QComboBox()
+        self.models.setAccessibleName(_("local_which"))
+        self.models.activated.connect(lambda i: (keep(local_model=self.models.itemData(i)), self.check()))
+        self.models.hide()
+        form.addWidget(self.models)
+        v.insertWidget(3, self.mine)                     # under its own choice
         self.note = label("", "dim")
         v.addWidget(self.note)
         self.get = button(_("get_it"), lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(SITES[self.who()])))
@@ -549,9 +579,10 @@ class AssistantBox(QtWidgets.QWidget):
         return ("claude", "agy", "local", None)[self.group.checkedId()]
 
     def buttons(self, state):
-        self.get.setVisible(state in ("missing", "local_missing"))
+        self.mine.setVisible(self.who() == "local" and self.group.checkedId() >= 0)
+        self.get.setVisible(state in ("missing", "local_missing") and not (self.who() == "local" and self.where.text().strip()))
         self.sign.setVisible(state == "signed_out")
-        self.again.setVisible(state in ("missing", "signed_out", "local_missing"))
+        self.again.setVisible(state in ("missing", "signed_out"))
 
     def check(self):
         who = self.who()
@@ -562,9 +593,33 @@ class AssistantBox(QtWidgets.QWidget):
         if who is None:
             keep(assistant=None)
             return
+        if who == "local":
+            keep(local_url=self.where.text().strip())
+            w = self.win.work(lambda w: engine.local_state(w.runner))
+            w.ended.connect(self.local_answer)
+            w.start()
+            return
         w = self.win.work(lambda w: engine.assistant_state(who, w.runner))
         w.ended.connect(lambda state, error: self.answer(who, state or "signed_out"))
         w.start()
+
+    def local_answer(self, server, error):
+        if self.who() != "local":
+            return
+        self.answer("local", "ready" if server else "local_missing")
+        if not server:
+            key = getattr(error, "key", "")
+            self.note.setText(_(key if key in ("bad_address", "not_private") else
+                                "no_answer_there" if self.where.text().strip() else "local_missing"))
+            return
+        self.models.clear()
+        for m in server["models"]:
+            self.models.addItem(os.path.basename(m), m)
+        self.models.setCurrentIndex(server["models"].index(server["model"]))
+        self.models.setVisible(True)
+        size = QtCore.QLocale(lang()).toString(server["context"])
+        self.note.setText("\n".join([_("ready"), _("local_" + engine.local_depth(server), size)]
+                                    + ([] if server["sees"] else [_("local_blind")])))
 
     def answer(self, who, state):
         if who != self.who():
@@ -648,11 +703,10 @@ class Wizard(Page):
         self.col.addWidget(label(f"{at + 1} / {len(self.PAGES)}", "dim"))
         self.col.addWidget(label(_("w_" + name), "title"))
         self.more = button(_("next"), self.forward, True)
-        self.body = QtWidgets.QVBoxLayout()
-        self.body.setSpacing(14)
-        self.col.addLayout(self.body)
+        area, self.body = scrolled()
+        self.col.addWidget(area, 1)
         getattr(self, name)()
-        self.col.addStretch(1)
+        self.body.addStretch(1)
         self.foot = row(button(_("back"), self.backward), None) if at else row(None)
         self.foot.addWidget(self.more)
         self.col.addLayout(self.foot)
@@ -752,11 +806,13 @@ class Settings(Page):
             colours.addItem(_(k), k)
         colours.setCurrentIndex(list(THEMES).index(theme()))
         colours.activated.connect(lambda i: (keep(theme=colours.itemData(i)), win.paint()))
-        for key, w in (("language", language_box(lambda: win.show_page(Settings(win)))), ("colours", colours),
-                       ("assistant", AssistantBox(win))):
-            self.col.addWidget(label(_(key), "head"))
-            self.col.addWidget(w)
-        self.col.addStretch(1)
+        area, col = scrolled()
+        self.col.addWidget(area, 1)
+        for key, w in (("assistant", AssistantBox(win)),
+                       ("language", language_box(lambda: win.show_page(Settings(win)))), ("colours", colours)):
+            col.addWidget(label(_(key), "head"))
+            col.addWidget(w)
+        col.addStretch(1)
         self.col.addLayout(row(button(_("back"), win.go_home), None,
                                button(_("check_install"), lambda: win.show_page(Wizard(win, 1)))))
 
@@ -816,9 +872,9 @@ class Window(QtWidgets.QMainWindow):
             QListWidget::item:selected {{ background: {accent}; color: {on}; }}
             QListWidget::item:disabled {{ background: transparent; color: {fg}; }}
             QTextBrowser {{ padding: 12px; }}
-            QPushButton, QComboBox {{ background: {card}; border: 1px solid {line % 0.35}; border-radius: 9px; padding: 8px 16px; }}
+            QPushButton, QComboBox, QLineEdit {{ background: {card}; border: 1px solid {line % 0.35}; border-radius: 9px; padding: 8px 16px; }}
             QPushButton:hover, QComboBox:hover {{ background: {press}; }}
-            QPushButton:focus, QComboBox:focus, QListWidget:focus {{ border: 2px solid {accent}; }}
+            QPushButton:focus, QComboBox:focus, QLineEdit:focus, QListWidget:focus {{ border: 2px solid {accent}; }}
             QPushButton#main {{ background: {accent}; color: {on}; border: 1px solid {accent}; font-weight: 500; }}
             QPushButton#main:focus {{ border: 2px solid {fg}; }}
             QPushButton:disabled, QPushButton#main:disabled {{ background: transparent; color: {line % 0.45}; border-color: {line % 0.2}; }}

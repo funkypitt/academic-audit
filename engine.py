@@ -217,9 +217,39 @@ def _local(url: str, path: str, body=None, timeout=5):
         return json.loads(r.read())
 
 
-def local_server() -> dict | None:
-    """{"url", "model", "context", "sees"} of the first server that answers on this computer."""
-    for url in LOCAL:
+#: What a model must hold at once, in tokens, for the toolkit's own agents (instructions and tools measured on
+#: 2026-12-28: about 270 000 characters for the whole review, 84 000 for the proofreader alone, then the paper).
+WHOLE_REVIEW, PROOFREADER = 200_000, 96_000
+
+
+def local_address(text: str) -> str:
+    """"192.168.1.20:8093" -> "http://192.168.1.20:8093". Only this computer or a private network: the promise that
+    nothing goes on the internet is kept here."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+    text = text.strip().rstrip("/").removesuffix("/v1")
+    if not text:
+        return ""
+    u = urlsplit(text if "://" in text else "http://" + text)
+    try:
+        port = u.port
+        found = {ipaddress.ip_address(x[4][0].split("%")[0]) for x in socket.getaddrinfo(u.hostname, port or 80)}
+    except (OSError, ValueError, TypeError):
+        raise Failed("bad_address", text)
+    shared = ipaddress.ip_network("100.64.0.0/10")                    # Tailscale and the like
+    if u.scheme not in ("http", "https") or not all(
+            i.is_loopback or i.is_private or (i.version == 4 and i in shared) for i in found):
+        raise Failed("not_private", text)
+    return f"{u.scheme}://{u.hostname if ':' not in u.hostname else f'[{u.hostname}]'}" + (f":{port}" if port else "")
+
+
+def local_server(url: str | None = None) -> dict | None:
+    """{"url", "model", "models", "context", "sees"} of the chosen server, else of the first one on this computer."""
+    chosen = url or load_settings().get("local_url")
+    if chosen:
+        chosen = local_address(chosen)                                # a name may point elsewhere since it was typed
+    for url in [chosen] if chosen else LOCAL:
         try:
             models = [m["id"] for m in _local(url, "/v1/models").get("data", []) if "embed" not in m["id"].lower()]
         except (OSError, ValueError, KeyError, TypeError):
@@ -227,15 +257,40 @@ def local_server() -> dict | None:
         if not models:
             continue
         wanted = load_settings().get("local_model")
-        out = {"url": url, "model": wanted if wanted in models else models[0], "context": 8192, "sees": False}
-        try:
-            p = _local(url, "/props")                       # llama.cpp says what it can hold and whether it sees
-            out["context"] = int(p["default_generation_settings"]["n_ctx"])
-            out["sees"] = bool((p.get("modalities") or {}).get("vision"))
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
+        out = {"url": url, "models": models, "model": wanted if wanted in models else models[0], "context": 8192,
+               "sees": False}
+        for look in (_llama_cpp, _lm_studio, _ollama):
+            try:
+                out.update(look(url, out["model"]))
+                break
+            except (OSError, ValueError, KeyError, TypeError, StopIteration):
+                continue
+        if load_settings().get("local_context"):
+            out["context"] = int(load_settings()["local_context"])
         return out
     return None
+
+
+def _llama_cpp(url, model):
+    p = _local(url, "/props")
+    return {"context": int(p["default_generation_settings"]["n_ctx"]),
+            "sees": bool((p.get("modalities") or {}).get("vision"))}
+
+
+def _lm_studio(url, model):
+    m = next(m for m in _local(url, "/api/v0/models")["data"] if m["id"] == model)
+    return {"context": int(m.get("loaded_context_length") or 8192), "sees": m.get("type") == "vlm"}
+
+
+def _ollama(url, model):
+    sees = "vision" in (_local(url, "/api/show", {"model": model}).get("capabilities") or [])
+    now = next((m for m in _local(url, "/api/ps").get("models", []) if m.get("name") == model), {})
+    return {"context": int(now.get("context_length") or 4096), "sees": sees}
+
+
+def local_depth(server: dict) -> str:
+    """whole | proofreader | parts: how the paper is read, from what the model can hold."""
+    return "whole" if server["context"] >= WHOLE_REVIEW else "proofreader" if server["context"] >= PROOFREADER else "parts"
 
 
 _started = []
@@ -244,7 +299,7 @@ _started = []
 def start_local(run: Runner) -> dict | None:
     """The server already open, else the person's own start command (settings: local_start)."""
     command = load_settings().get("local_start")
-    if (s := local_server()) or not command:
+    if (s := local_server()) or not command or load_settings().get("local_url"):
         return s
     log = open(home() / "local.log", "w")
     flags = {"start_new_session": True} if os.name == "posix" else {"creationflags": 0x08000000}
@@ -358,7 +413,7 @@ def local_review(case: Path, report: dict, lang_name: str, run: Runner, tell) ->
     server = start_local(run)
     if not server:
         raise Failed("local_missing")
-    size = max(3000, min(12000, (server["context"] - 2800) * 3))
+    size = max(3000, min(24000, (server["context"] - 2800) * 3))
     pieces = []
     for p in d["parts"]:
         text = p["text"]
@@ -397,15 +452,19 @@ def local_review(case: Path, report: dict, lang_name: str, run: Runner, tell) ->
           f"{bad} / {len(pieces)}" if bad else "")
 
 
+def local_state(run: Runner) -> dict | None:
+    """The server, once it has answered a real question; Failed says what is wrong with the address."""
+    try:
+        s = start_local(run)
+        if not s or not ask_local("Answer with the single word OK.", run, 240, tokens=20).strip():
+            return None
+        return local_server() or s                       # some servers know their memory only once loaded
+    finally:
+        stop_local()
+
+
 def assistant_state(who: str, run: Runner) -> str:
     """missing | signed_out | ready, after a real question to it."""
-    if who == "local":
-        try:
-            return "ready" if ask_local("Answer with the single word OK.", run, 240, tokens=20).strip() else "local_missing"
-        except Failed:
-            return "local_missing"
-        finally:
-            stop_local()
     if not which("claude" if who == "claude" else "agy"):
         return "missing"
     try:
@@ -723,7 +782,13 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
         step("doing_review")
         for f in articles:
             shutil.copy2(originals / f["copy"], work / ("paper" + Path(f["name"]).suffix.lower()))
-    if who == "local" and articles:
+    server = start_local(run) if who == "local" and articles else None
+    if who == "local" and articles and not server:
+        raise Failed("local_missing")
+    if server:
+        report["model"] = {"name": Path(server["model"]).name, "context": server["context"], "reading": local_depth(server)}
+    deep = server and local_depth(server) != "parts"
+    if server and not deep:
         more = [originals / f["copy"] for f in files if f["role"] == "supplement" and f["copy"].lower().endswith(".pdf")]
         local_review(case, report, lang_name, run, tell)
         if more:
@@ -732,17 +797,30 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
         extra = [x for f in files if f["role"] == "supplement" for x in ("--supplement", originals / f["copy"])]
         if who == "claude":
             engine = ["--backend", "claude", "--model", "sonnet", "--max-budget-usd", "10"]
+        elif server:
+            # the toolkit's own agent loop, spoken to by the same chat language; its key is only a word here
+            engine = ["--backend", "openrouter", "--model", server["model"], "--pipeline",
+                      "full" if local_depth(server) == "whole" else "proofreading_only"]
         else:
             engine = ["--backend", "antigravity"] + (["--model", m] if (m := agy_model(run)) else [])
         path = os.pathsep.join([str(py.parent), clean_env()["PATH"]])
         code, out = run.run([py, "-m", "forensic_metascience_ai_toolkit.cli", "analyze", work, *engine, "--verbose",
                              "--no-pdf", "--no-bundle", "--no-image-forensics", *extra], line=tell,
                             timeout=3 * 3600, cwd=case,
-                            env=clean_env(PATH=path, METASCIENCE_NO_DB_PUSH="1", BROWSER="true"))
+                            env=clean_env(PATH=path, METASCIENCE_NO_DB_PUSH="1", BROWSER="true", **({
+                                "OPENROUTER_BASE_URL": server["url"] + "/v1", "OPENROUTER_API_KEY": "local",
+                                "NO_PROXY": "*"} if server else {})))
         (case / "engine.log").write_text(out, "utf-8")
         found = sorted(work.glob("forensic_review*/findings.v2.json"), key=lambda p: p.stat().st_mtime)
-        cover(report, "paper_review", "done" if found else "failed", "" if found else out[-400:])
-        if not found:
+        if not found and server:                       # too much for this model after all: by parts, and say so
+            run.log.append(out[-3000:])
+            report["model"]["reading"] = "parts"
+            local_review(case, report, lang_name, run, tell)
+        else:
+            cover(report, "paper_review", "done" if found else "failed", "" if found else out[-400:])
+        if not found and server:
+            pass
+        elif not found:
             report["unchecked"].append("review_failed")
         else:
             d = json.loads(found[-1].read_text("utf-8"))
