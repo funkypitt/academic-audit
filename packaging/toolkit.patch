@@ -103,3 +103,75 @@ index 16f6be0..042d069 100644
          )
      except subprocess.TimeoutExpired as exc:
          raise MCPUnavailable(
+diff --git a/src/forensic_metascience_ai_toolkit/run_script.py b/src/forensic_metascience_ai_toolkit/run_script.py
+index 98625cb..e27e194 100644
+--- a/src/forensic_metascience_ai_toolkit/run_script.py
++++ b/src/forensic_metascience_ai_toolkit/run_script.py
+@@ -12,6 +12,9 @@ Sandbox ladder, probed once per process:
+              /tmp a private tmpfs, no network (the full contract)
+   unshare -- user+net namespaces: network-off guaranteed, filesystem
+              confinement by convention only (recorded as the weaker level)
++  seatbelt -- macOS (`sandbox-exec`): filesystem read-only except the
++             scripts dir, no network, no other program started, no system
++             service reached (one could open a web page on its behalf)
+   neither -- structured refusal, `refusal: "code_disabled"`. Never a shell.
+ 
+ Scripts are persisted BEFORE they run (`NNN_label.py` under
+@@ -62,6 +65,23 @@ _MAX_TIMEOUT_S = 300
+ _SANDBOX: str | None = None
+ 
+ 
++def _seatbelt_profile(scripts_dir: Path) -> str:
++    """macOS sandbox rules; paths are resolved, since /var is a link there."""
++    def quoted(p: Path | str) -> str:
++        return '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'
++
++    # A venv's python is a link, and a framework build starts a second binary.
++    pythons = {sys.executable, os.path.realpath(sys.executable),
++               os.path.realpath(getattr(sys, "_base_executable", None) or sys.executable)}
++    return "\n".join([
++        "(version 1)", "(allow default)",
++        "(deny network*)", "(deny mach-lookup)", "(deny appleevent-send)",
++        "(deny process-exec*)",
++        "(allow process-exec* " + " ".join(f"(literal {quoted(p)})" for p in sorted(pythons)) + ")",
++        "(deny file-write*)",
++        f"(allow file-write* (subpath {quoted(Path(scripts_dir).resolve())}) (literal \"/dev/null\"))"])
++
++
+ def _probe_sandbox() -> str:
+     """Which isolation this machine can actually enforce. Cached; the probe
+     RUNS the mechanism rather than trusting `which` (a bwrap that cannot
+@@ -72,6 +92,8 @@ def _probe_sandbox() -> str:
+     for name, argv in (
+         ("bwrap", ["bwrap", "--ro-bind", "/", "/", "--unshare-net", "true"]),
+         ("unshare", ["unshare", "-rn", "true"]),
++        ("seatbelt", ["sandbox-exec", "-p", _seatbelt_profile(Path("/nonexistent")),
++                      sys.executable, "-I", "-c", "pass"]),
+     ):
+         if shutil.which(argv[0]) is None:
+             continue
+@@ -116,6 +138,8 @@ def _sandbox_argv(sandbox: str, scripts_dir: Path, workdir: Path,
+                 "--die-with-parent",
+                 "--chdir", str(workdir),
+                 *inner]
++    if sandbox == "seatbelt":
++        return ["sandbox-exec", "-p", _seatbelt_profile(scripts_dir), *inner]
+     # unshare: network isolation only; cwd discipline is convention.
+     return ["unshare", "-rn", *inner]
+ 
+@@ -138,7 +162,7 @@ def run_python_script(code: str, label: str = "script",
+     if sandbox == "none":
+         return _refuse(
+             "no enforceable network isolation on this machine (neither "
+-            "bwrap nor unshare user+net namespaces work) -- code execution "
++            "bwrap, unshare user+net namespaces nor macOS sandbox-exec work) -- code execution "
+             "is DISABLED rather than run unsandboxed", "code_disabled")
+ 
+     # Per-run subdirectory when the pipeline named the run; the flat directory
+@@ -206,5 +230,5 @@ def run_python_script(code: str, label: str = "script",
+         "script_path": str(Path(SCRIPTS_DIRNAME) / script.name),
+         "label": _slug(label),
+         "seq": seq,
+-        "sandbox": sandbox,   # "bwrap" (full) | "unshare" (netns only)
++        "sandbox": sandbox,   # "bwrap" / "seatbelt" (full) | "unshare" (netns only)
+     }

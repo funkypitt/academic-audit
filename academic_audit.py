@@ -953,6 +953,12 @@ def self_test(to):
             say(f"{c['check']}: {c['state']} {c['why'][:300]}")
         kinds = {i["kind"] for i in report["items"]}
         say(f"found: {sorted(kinds)}")
+        # the paper's reviewer does its sums in a closed room, which every system builds its own way
+        got, out = run.run([engine.engine_python(), HERE / "adapters/calculator.py", case], timeout=120)
+        room = json.loads(out.strip().splitlines()[-1])
+        say(f"calculator: {room}")
+        assert not (room.get("network") or room.get("writes_outside")), room
+        assert room.get("calculates") or sys.platform != "darwin" and room["sandbox"] == "none", room
         win.show_report(case, report)
         app.processEvents()
         save_pdf(report, "self-test", str(case / "report.pdf"), case)
