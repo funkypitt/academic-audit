@@ -77,4 +77,24 @@ assert e.local_server()["model"] == "small"
 srv.shutdown()
 srv.server_close()
 assert e.local_server() is None
+
+# a model that takes the last memory is stopped, said, and not started again
+if sys.platform == "linux":
+    e.LOCAL = (f"http://127.0.0.1:{srv.server_port}",)             # nobody there any more
+    e.save_settings({"local_start": [sys.executable, "-c", "import time; time.sleep(60)"]})
+    e.memory_left = lambda: 500
+    for _ in range(2):
+        try:
+            e.start_local(e.Runner())
+            raise AssertionError("not stopped")
+        except e.Failed as x:
+            assert x.key == "local_memory"
+    assert e._started[0].poll() is not None
+    e.stop_local()
+    (Path(e.home()) / "c").mkdir()
+    (Path(e.home()) / "c/paper_text.json").write_text(json.dumps({"parts": [{"where": "x", "text": "word " * 90}]}))
+    rep = {"items": [{"kind": "copied_block"}], "unchecked": []}
+    e.local_review(Path(e.home()) / "c", rep, "English", e.Runner(), print)
+    assert rep["unchecked"] == ["local_memory"] and rep["coverage"][-1]["state"] == "failed" and rep["items"]
+    e.stop_local()
 print("ok")

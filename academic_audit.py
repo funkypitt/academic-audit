@@ -609,7 +609,7 @@ class AssistantBox(QtWidgets.QWidget):
         self.answer("local", "ready" if server else "local_missing")
         if not server:
             key = getattr(error, "key", "")
-            self.note.setText(_(key if key in ("bad_address", "not_private") else
+            self.note.setText(_(key if key in ("bad_address", "not_private", "local_memory") else
                                 "no_answer_there" if self.where.text().strip() else "local_missing"))
             return
         self.models.clear()

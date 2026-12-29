@@ -296,8 +296,39 @@ def local_depth(server: dict) -> str:
 _started = []
 
 
+LOW_MEMORY = 1200          # MB: below, the whole computer starts to choke
+
+
+def memory_left() -> int | None:
+    """MB the system can still give; None where it does not say."""
+    try:
+        return int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) // 1024
+    except (OSError, TypeError):
+        return None
+
+
+def _watch_memory(p) -> None:
+    """Stops the model this app started before it takes the last memory of the computer."""
+    low = 0
+    while p.poll() is None:
+        left = memory_left()
+        if left is None:
+            return
+        low = low + 1 if left < LOW_MEMORY else 0
+        if low >= 3:                                   # three seconds in a row, not one peak
+            p.short_of_memory = True
+            try:
+                os.killpg(p.pid, signal.SIGTERM) if os.name == "posix" else p.terminate()
+            except OSError:
+                pass
+            return
+        time.sleep(1)
+
+
 def start_local(run: Runner) -> dict | None:
     """The server already open, else the person's own start command (settings: local_start)."""
+    if any(getattr(p, "short_of_memory", False) for p in _started):
+        raise Failed("local_memory")                   # not started again to fail again
     command = load_settings().get("local_start")
     if (s := local_server()) or not command or load_settings().get("local_url"):
         return s
@@ -305,11 +336,14 @@ def start_local(run: Runner) -> dict | None:
     flags = {"start_new_session": True} if os.name == "posix" else {"creationflags": 0x08000000}
     p = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=clean_env(), **flags)
     _started.append(p)
+    threading.Thread(target=_watch_memory, args=(p,), daemon=True).start()
     for _ in range(180):
         if run.stopped.is_set():
             stop_local()
             raise Stopped
         if p.poll() is not None:
+            if getattr(p, "short_of_memory", False):
+                raise Failed("local_memory")
             break
         if s := local_server():
             return s
@@ -410,9 +444,14 @@ def local_review(case: Path, report: dict, lang_name: str, run: Runner, tell) ->
         cover(report, "paper_review", "failed", str(e))
         report["unchecked"].append("review_failed")
         return
-    server = start_local(run)
-    if not server:
-        raise Failed("local_missing")
+    try:
+        server = start_local(run)
+        if not server:
+            raise Failed("local_missing")
+    except Failed as e:                                # what the programs found is kept and shown
+        cover(report, "paper_review", "failed", e.key)
+        report["unchecked"].append(e.key)
+        return
     size = max(3000, min(24000, (server["context"] - 2800) * 3))
     pieces = []
     for p in d["parts"]:
@@ -428,6 +467,8 @@ def local_review(case: Path, report: dict, lang_name: str, run: Runner, tell) ->
         try:
             got = json.loads(ask_local(READ_PART.format(where=where, lang=lang_name, text=text), run, 900, REMARKS))["remarks"]
         except (Failed, ValueError, KeyError, TypeError) as e:
+            if getattr(e, "key", "") == "local_memory" and "local_memory" not in report["unchecked"]:
+                report["unchecked"].append("local_memory")
             run.log.append(f"part {n}: {getattr(e, 'details', e)}")
             bad += 1
             continue
@@ -782,9 +823,13 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
         step("doing_review")
         for f in articles:
             shutil.copy2(originals / f["copy"], work / ("paper" + Path(f["name"]).suffix.lower()))
-    server = start_local(run) if who == "local" and articles else None
-    if who == "local" and articles and not server:
-        raise Failed("local_missing")
+    server, mute = None, ""
+    if who == "local" and articles:
+        try:
+            server = start_local(run)
+            mute = "" if server else "local_missing"
+        except Failed as e:
+            mute = e.key
     if server:
         report["model"] = {"name": Path(server["model"]).name, "context": server["context"], "reading": local_depth(server)}
     deep = server and local_depth(server) != "parts"
@@ -793,6 +838,9 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
         local_review(case, report, lang_name, run, tell)
         if more:
             report["unchecked"].append("supplement_text")
+    elif mute:                                         # the programs' results stand without the model
+        cover(report, "paper_review", "failed", mute)
+        report["unchecked"].append(mute)
     elif who and articles:
         extra = [x for f in files if f["role"] == "supplement" for x in ("--supplement", originals / f["copy"])]
         if who == "claude":
@@ -1093,7 +1141,10 @@ def local_double_check(case, report, seen, samples, lang_name, run) -> None:
     seen = [i for i in seen if i["source"] == "tool" and i["kind"] not in ("random_draw", "statcheck")]
     if not seen:
         return cover(report, "double_check", "nothing_to_check")
-    server, missed = start_local(run), 0
+    try:
+        server, missed = start_local(run), 0
+    except Failed as e:
+        return cover(report, "double_check", "failed", e.key)
     sees = bool(server and server["sees"])
     for i in seen:
         pic = case / i["picture"] if i.get("picture") and sees else None
