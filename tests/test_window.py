@@ -79,6 +79,21 @@ for code in (os.environ.get("LANGS_ONLY") or ",".join(a.LANGS)).split(","):
     assert states["raw_data"] == "done" and states["panels"] == "nothing_to_check" and "failed" not in states.values(), states
     page.list.setCurrentRow(2)
     shot(win, "10-report")
+    demo = {**page.report, "biases": {"clinical": True, "designs": ["C"], "question": "?", "items": [
+        {"id": b["id"], "verdict": v, "weight": w, "direction": d, "authors": t, "why": "why", "quote": "quote",
+         "authors_quote": "", "next": "next", "unproven": True, "passages": []}
+        for b, v, w, d, t in zip(a.BIASES, ("risk", "risk", "risk", "handled", "unclear"),
+                                 ("major", "moderate", "minor", "minor", "minor"), ("over", "under", "harms", "either", "either"),
+                                 ("absent", "partly", "discussed", "unsure", "absent"))]}}
+    win.show_report(page.case, demo)
+    page = win.centralWidget()
+    rows = [page.list.item(n) for n in range(page.list.count())]
+    assert sum(isinstance(r.data(a.QtCore.Qt.UserRole), str) and r.data(a.QtCore.Qt.UserRole).startswith("bias:") for r in rows) == 3
+    for n, r in enumerate(rows):
+        if r.flags() & a.QtCore.Qt.ItemIsEnabled:
+            page.list.setCurrentRow(n)
+            assert len(page.view.toPlainText()) > 40
+    assert a.bias_name(demo["biases"]["items"][2]) in page.view.toPlainText()
     a.save_pdf(page.report, page.name, str(page.case / "r.pdf"), page.case)
     assert (page.case / "r.pdf").read_bytes()[:4] == b"%PDF"
     for kind, n in {"flat_with_hard_stop": {"n": 13488, "min": 8.0, "max": 49997.0, "ceiling": 50000.0, "ks_p": .8},

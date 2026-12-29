@@ -12,6 +12,7 @@ from PyQt5 import QtCore, QtGui, QtPrintSupport, QtWidgets
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engine
+from biases import BIASES, SOURCES
 from words import LANGS, ORDER, W, described
 
 VERSION = "0.1.0"
@@ -310,7 +311,7 @@ class Progress(Page):
     def __init__(self, win, files, who):
         super().__init__(win, _("working"))
         self.col.addWidget(label(_("working_help"), "dim"))
-        self.steps = Steps(["doing_data", "doing_tools"] + (["doing_review", "doing_double_check", "doing_words"] if who else []))
+        self.steps = Steps(["doing_data", "doing_tools"] + (["doing_review", "doing_biases", "doing_double_check", "doing_words"] if who else []))
         self.col.addWidget(self.steps)
         bar = QtWidgets.QProgressBar()
         bar.setRange(0, 0)
@@ -409,18 +410,33 @@ class Report(Page):
                 self.list.addItem(h)
                 for i in items:
                     self.add(title_of(i), i)
+        b = report.get("biases") or {}
+        if b.get("clinical") and b.get("designs"):
+            risks = [i for i in b["items"] if i["verdict"] == "risk"]
+            h = QtWidgets.QListWidgetItem(f"{_('biases')} ({len(risks)})")
+            h.setFlags(Qt.NoItemFlags)
+            f = h.font()
+            f.setBold(True)
+            h.setFont(f)
+            self.list.addItem(h)
+            self.add(_("overview") + " · " + _("biases"), "biases")
+            for i in risks:
+                self.add(bias_name(i), f"bias:{b['items'].index(i)}")
         self.list.currentItemChanged.connect(self.show_item)
         self.list.setCurrentRow(0)
 
     def add(self, text, what):
         it = QtWidgets.QListWidgetItem(text)
-        it.setData(Qt.UserRole, what if what == "overview" else self.report["items"].index(what))
+        it.setData(Qt.UserRole, what if isinstance(what, str) else self.report["items"].index(what))
         self.list.addItem(it)
 
     def show_item(self, it, _old=None):
         what = it.data(Qt.UserRole) if it else None
         if what is not None:
-            self.view.setHtml(sheet() + (overview(self.report) if what == "overview" else one(self.report["items"][what])))
+            self.view.setHtml(sheet() + (
+                overview(self.report) if what == "overview" else biases_overview(self.report["biases"]) if what == "biases"
+                else one_bias(self.report["biases"]["items"][int(what[5:])]) if isinstance(what, str)
+                else one(self.report["items"][what])))
 
     def folder(self):
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(self.case)))
@@ -445,6 +461,9 @@ def save_pdf(report, name, to, case):
         items = [i for i in report["items"] if i["level"] == level]
         if items:
             parts.append(f"<h1>{esc(_('level%d' % level))}</h1>" + "".join(map(one, items)))
+    b = report.get("biases") or {}
+    if b.get("clinical") and b.get("designs"):
+        parts.append(biases_overview(b) + "".join(one_bias(i) for i in b["items"] if i["verdict"] == "risk"))
     if report.get("assistant"):
         parts.append("<p class=dim>Forensic Metascience AI Toolkit, The Metascience Observatory (2026), modified · "
                      f"https://github.com/{engine.TOOLKIT}</p>")
@@ -510,6 +529,47 @@ WIDE = 560
 
 def observed(i):
     return described(i, lang())
+
+
+def bias_name(i):
+    return next(b["names"][ORDER.index(lang())] for b in BIASES if b["id"] == i["id"])
+
+
+def one_bias(i):
+    out = [f"<h1>{esc(bias_name(i))}</h1><p><b>{esc(_('b_' + i['weight']))}</b></p>"]
+
+    def part(key, text, quote=""):
+        out.append(f"<h2>{esc(_(key))}</h2><p>{esc(text)}</p>" + (f"<p><i>“{esc(quote)}”</i></p>" if quote else ""))
+    part("seen", i["why"], i["quote"])
+    if i.get("unproven"):
+        out.append(f"<p><b>{esc(_('b_unproven'))}</b></p>")
+    part("b_direction", _("b_" + i["direction"]))
+    part("b_authors", _("b_" + i["authors"]), i["authors_quote"])
+    if i["next"]:
+        part("to_settle", i["next"])
+    return "".join(out)
+
+
+def biases_overview(b):
+    out = [f"<h1>{esc(_('biases'))}</h1><p>{esc(_('b_note'))}</p>"]
+    if b["question"]:
+        out.append(f"<h2>{esc(_('b_question'))}</h2><p>{esc(b['question'])}</p>")
+    risks = [i for i in b["items"] if i["verdict"] == "risk"]
+    if not risks:
+        out.append(f"<p>{esc(_('b_none'))}</p>")
+    for weight in ("major", "moderate", "minor"):
+        some = [i for i in risks if i["weight"] == weight]
+        if some:
+            out.append(f"<h2>{esc(_('b_' + weight))}</h2><ul>" + "".join(
+                f"<li><b>{esc(bias_name(i))}</b><br>{esc(_('b_' + i['direction']))} {esc(_('b_' + i['authors']))}</li>"
+                for i in some) + "</ul>")
+    for verdict in ("unclear", "handled"):
+        some = [i for i in b["items"] if i["verdict"] == verdict]
+        if some:
+            out.append(f"<h2>{esc(_('b_' + verdict))}</h2><ul>" + "".join(
+                f"<li><b>{esc(bias_name(i))}</b><br>{esc(i['why'])}</li>" for i in some) + "</ul>")
+    out.append(f"<h2>{esc(_('b_sources'))}</h2><p><small>" + "<br>".join(map(esc, SOURCES)) + "</small></p>")
+    return "".join(out)
 
 
 def overview(r):

@@ -31,7 +31,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -q "PyQt5==5.15.11" "pyinstaller==6.*" certifi
       - name: Addresses and models
-        run: python tests/test_local.py
+        run: python tests/test_local.py && python tests/test_biases.py
       - name: Build the .app and the .dmg
         run: packaging/build-dmg.sh
       - name: Does what is in the .dmg work?
@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq fakeroot python3-pyqt5 python3-pyqt5.qtsvg
-      - run: python3 tests/test_local.py
+      - run: python3 tests/test_local.py && python3 tests/test_biases.py
       - run: packaging/build-deb.sh && mkdir -p out && mv packaging/*.deb out/
       - name: Does it install, and does what is installed work?
         run: |
