@@ -902,6 +902,12 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
         else:
             engine = ["--backend", "antigravity"] + (["--model", m] if (m := agy_model(run)) else [])
         path = os.pathsep.join([str(py.parent), clean_env()["PATH"]])
+        code, out = run.run([py, HERE / "adapters/calculator.py", case], timeout=120)
+        try:
+            room = json.loads(out.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            room = {"error": out[-300:]}
+        cover(report, "calculator", "done" if room.get("calculates") else "absent", str(room.get("error", "")))
         code, out = run.run([py, "-m", "forensic_metascience_ai_toolkit.cli", "analyze", work, *engine, "--verbose",
                              "--no-pdf", "--no-bundle", *([] if server else ["--no-image-forensics"]), *extra], line=tell,
                             timeout=(9 if server else 3) * 3600, cwd=case,

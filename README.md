@@ -52,6 +52,9 @@ ready.
 
 To build them yourself: `packaging/build-deb.sh` (needs `fakeroot`) and `packaging/build-dmg.sh` (on a Mac).
 
+On Ubuntu 24.04 and newer, the system by default forbids the closed space in which the assistant runs its own
+calculations. The review works without it, all other checks are unaffected, and the report says so ("Not installed").
+
 ## How far to trust it
 
 Small measurements made while building it, not a validation study:
