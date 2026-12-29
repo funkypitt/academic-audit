@@ -930,7 +930,49 @@ class Window(QtWidgets.QMainWindow):
         e.accept()
 
 
+def self_test(to):
+    """academic-audit --self-test REPORT: on this very system, the real engine is installed (or checked), an invented
+    case goes through every check that needs no assistant, and its report is shown and printed. For the builds."""
+    lines, t0 = [], time.time()
+
+    def say(text):
+        lines.append(f"{time.time() - t0:5.0f} s  {text}")
+        print(lines[-1], flush=True)
+    code = 1
+    try:
+        say(f"Academic Audit {VERSION}, {sys.platform}, Python {sys.version.split()[0]}, Qt {QtCore.QT_VERSION_STR}")
+        app = QtWidgets.QApplication(sys.argv[:1])
+        win = Window()
+        win.show()
+        app.processEvents()
+        engine.install(engine.Runner(), say, lambda t: None)
+        files = engine.sort_files([HERE / "tests/sample.pdf", HERE / "tests/sample.csv"])
+        case, run = engine.make_case(files), engine.Runner()
+        report = engine.review(case, files, None, "English", run, say, lambda t: None)
+        for c in report["coverage"]:
+            say(f"{c['check']}: {c['state']} {c['why'][:300]}")
+        kinds = {i["kind"] for i in report["items"]}
+        say(f"found: {sorted(kinds)}")
+        win.show_report(case, report)
+        app.processEvents()
+        save_pdf(report, "self-test", str(case / "report.pdf"), case)
+        assert (case / "report.pdf").stat().st_size > 5000
+        assert {"copied_block", "statcheck"} <= kinds, kinds
+        assert not [c for c in report["coverage"] if c["state"] in ("failed", "absent", "stopped")], report["coverage"]
+        win.close()
+        say("everything works")
+        code = 0
+    except Exception as e:
+        import traceback
+        say("FAILED " + traceback.format_exc() + getattr(e, "details", "")[-4000:])
+    if to != "-":
+        Path(to).write_text("\n".join(lines) + "\n", "utf-8")
+    return code
+
+
 def main():
+    if "--self-test" in sys.argv[1:]:
+        return self_test(sys.argv[-1])
     app = QtWidgets.QApplication(sys.argv)
     app.setApplicationName("Academic Audit")
     app.setDesktopFileName("academic-audit")

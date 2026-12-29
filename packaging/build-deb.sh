@@ -25,7 +25,7 @@ Version: $VERSION
 Section: science
 Priority: optional
 Architecture: amd64
-Depends: python3 (>= 3.12), python3-pyqt5, xdg-user-dirs, xdg-utils
+Depends: python3 (>= 3.12), python3-pyqt5, python3-pyqt5.qtsvg, xdg-user-dirs, xdg-utils
 Maintainer: funkypitt <funkypitt@users.noreply.github.com>
 Description: Check a scientific paper, its data and its figures
  Drop a paper with its supplements and data files; every public checking tool

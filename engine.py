@@ -146,7 +146,10 @@ def clean_env(**more) -> dict:
     env = {k: v for k, v in os.environ.items() if k not in (
         "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY",
         "OPENROUTER_API_KEY", "PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
-    env["PATH"] = os.pathsep.join([str(Path.home() / ".local/bin"), env.get("PATH", "")])
+    # an app started from the Mac's Finder does not know where people's programs are
+    more_places = [str(Path.home() / ".local/bin")] + ["/opt/homebrew/bin", "/usr/local/bin"] * (sys.platform == "darwin")
+    env["PATH"] = os.pathsep.join([*more_places, env.get("PATH", "")])
+    env["PYTHONDONTWRITEBYTECODE"] = "1"               # nothing may be written inside a signed or installed app
     env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
     env.update(more)
     return env
@@ -531,9 +534,20 @@ def free_gb() -> float:
     return shutil.disk_usage(p).free / 1e9
 
 
+def _open(url, timeout):
+    """HTTPS with the certificates the app carries: a packed Mac app finds none on the system."""
+    import ssl
+    try:
+        import certifi
+        context = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        context = ssl.create_default_context()
+    return urllib.request.urlopen(url, timeout=timeout, context=context)
+
+
 def online() -> bool:
     try:
-        urllib.request.urlopen("https://pypi.org/simple/pip/", timeout=8).close()
+        _open("https://pypi.org/simple/pip/", 8).close()
         return True
     except OSError:
         return False
@@ -542,7 +556,7 @@ def online() -> bool:
 def _download(url, to: Path, run: Runner, tell):
     to.parent.mkdir(parents=True, exist_ok=True)
     part = to.with_suffix(to.suffix + ".part")
-    with urllib.request.urlopen(url, timeout=60) as r, open(part, "wb") as f:
+    with _open(url, 60) as r, open(part, "wb") as f:
         total, done = int(r.headers.get("Content-Length") or 0), 0
         while block := r.read(1 << 18):
             if run.stopped.is_set():
@@ -568,7 +582,7 @@ def _uv(run: Runner, tell) -> str:
     url = "https://github.com/astral-sh/uv/releases/latest/download/" + name
     pack = home() / "engine" / name
     _download(url, pack, run, tell)
-    want = urllib.request.urlopen(url + ".sha256", timeout=30).read().decode().split()[0]
+    want = _open(url + ".sha256", 30).read().decode().split()[0]
     if hashlib.sha256(pack.read_bytes()).hexdigest() != want:
         pack.unlink()
         raise Failed("download_damaged", name)
