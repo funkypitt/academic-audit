@@ -1,16 +1,84 @@
 # Academic Audit
 
-Drop a scientific paper and its files (supplements, appendices, data) and read, in plain words, what does not add up.
-It reports anomalies worth checking. It never proves fraud.
+Drop a scientific paper with its supplements, appendices and data files. Every checking tool that applies runs on them,
+each signal is looked at a second time, and a report says in plain words what does not add up.
 
-- `academic_audit.py`: the window (PyQt5), first start included; `words.py`: its sentences in six languages.
-- `engine.py`: installs the engine in the app's own folder, talks to Claude Code or Antigravity through the user's
-  subscription (API keys are removed from the environment), builds the case and the report.
-- `raw_data.py`: checks of whole data files, without AI (xls, xlsx, csv, tsv, sav, dta).
-- `packaging/toolkit.patch`: our corrections to the review engine.
+**It finds anomalies worth checking. It never proves fraud, and a clean report does not prove that a paper is sound.**
 
-Run: `python3 academic_audit.py`. Test: `ACADEMIC_AUDIT_ENGINE=/path/to/engine/python python3 tests/test_window.py`.
+![A report on the invented example](docs/report.png)
 
-The review engine is the [Forensic Metascience AI Toolkit](https://github.com/The-Metascience-Observatory/forensic-metascience-ai-toolkit)
-of The Metascience Observatory (2026), modified. It is downloaded separately under its own licence: non-commercial use,
-at most 500 papers without permission, citation required. The licence of this repository covers our code only.
+English, French, German, Spanish, Portuguese, Russian.
+
+## What it checks
+
+| | With |
+|---|---|
+| Data files, every row (xls, xlsx, csv, tsv, sav, dta): values spread too evenly, vanishing round numbers, copied blocks, rows out of order, mixed fonts | our own checks, `raw_data.py` |
+| Panels that look alike inside the figures, also mirrored, turned or stretched | our own comparison, `adapters/panels.py` |
+| Identical pictures and copied areas | [Metascience Observatory image analysis](https://github.com/The-Metascience-Observatory/metascience-observatory-image-analysis) |
+| Spreadsheets, figures and statistics | [Audit Science](https://github.com/marcusbuffett/science-audit) |
+| Values produced by a seeded random generator | [rngdetect](https://github.com/The-Metascience-Observatory/metascience-observatory-rng-detector) |
+| Printed p-values, recalculated | statcheck |
+| The paper's text, tables and method | [Forensic Metascience AI Toolkit](https://github.com/The-Metascience-Observatory/forensic-metascience-ai-toolkit) |
+
+The report lists what ran, what had nothing to check and what failed.
+
+## The assistant
+
+Reading the paper and double-checking the signals needs one of these, chosen at the first start:
+
+- a **Claude** subscription, through Claude Code;
+- a **Google** account (Gemini), through Antigravity;
+- **your own model**, on this computer or your private network (llama.cpp, LM Studio, Ollama). Nothing goes on the
+  internet. The larger the model's context, the deeper the review: by parts, in one go from 96 000 tokens, complete from
+  200 000. The two larger settings have not yet been proven on a full review;
+- **none**: data and figures are still compared, on this computer only.
+
+API keys found on the computer are never used. With Claude or Gemini the files are sent to Anthropic or Google: choose
+your own model, or none, for a confidential manuscript or patient data.
+
+## Install (Linux, x86-64)
+
+Ubuntu, Debian or a relative with Python 3.12 or newer.
+
+```bash
+git clone https://github.com/funkypitt/academic-audit.git
+cd academic-audit
+sudo apt install fakeroot
+packaging/build-deb.sh
+sudo apt install ./packaging/academic-audit_*_amd64.deb
+```
+
+The first start guides you and downloads the engine: about 4.3 GB on disk (12 GB free while installing). Or run it
+in place with `python3 academic_audit.py`. Windows and macOS are not ready.
+
+## How far to trust it
+
+Small measurements made while building it, not a validation study:
+
+- data checks: an alert on 5 of 400 public teaching datasets not used for tuning;
+- figures, from the PDF alone, on 34 papers retracted over images and 34 others: 7 and 4 flagged, 5 and 1 still standing
+  after a blind second look by Claude. **Most papers with image problems are missed.** The filter had been adjusted on
+  these same papers, so expect a little less.
+
+Original figure files find more than the reduced pictures inside a PDF. Pictures are only compared within one case, not
+with other publications. A resemblance can have a good reason. Read the evidence yourself, and ask the authors before
+drawing conclusions in public.
+
+## Licences
+
+The code of this repository is under the MIT licence. The parts it uses keep their own:
+
+- The **Forensic Metascience AI Toolkit** and the **image analysis** package (The Metascience Observatory, 2026) are
+  downloaded at installation, not included. They are for **non-commercial use only**; the toolkit is limited to 500 papers
+  without permission; published work that uses them must cite them. `packaging/toolkit.patch` is our change to the toolkit
+  and follows the toolkit's licence.
+- `packaging/bin` holds the scanners of Audit Science (MIT), compiled without changes.
+- Roboto (`packaging/fonts`) is under the Apache License 2.0.
+
+## Tests
+
+```bash
+python3 tests/test_local.py
+ACADEMIC_AUDIT_ENGINE=~/.local/share/academic-audit/engine/venv/bin/python python3 tests/test_window.py
+```
