@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Academic Audit
+Comment=Check a scientific paper, its data and its figures, step by step
+Comment[fr]=Vérifier un article scientifique, ses données et ses figures, pas à pas
+Comment[de]=Eine wissenschaftliche Arbeit, ihre Daten und Abbildungen Schritt für Schritt prüfen
+Comment[es]=Revisar un artículo científico, sus datos y sus figuras, paso a paso
+Comment[pt]=Verificar um artigo científico, os seus dados e figuras, passo a passo
+Comment[ru]=Проверка научной статьи, её данных и рисунков, шаг за шагом
+Exec=academic-audit %F
+Icon=academic-audit
+Terminal=false
+Categories=Science;Education;Qt;
+Keywords=paper;science;statistics;integrity;article;
+StartupWMClass=academic-audit

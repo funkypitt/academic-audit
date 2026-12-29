@@ -934,6 +934,8 @@ def main():
     app = QtWidgets.QApplication(sys.argv)
     app.setApplicationName("Academic Audit")
     app.setDesktopFileName("academic-audit")
+    icon = HERE / "packaging/academic-audit.svg"
+    app.setWindowIcon(QtGui.QIcon.fromTheme("academic-audit", QtGui.QIcon(str(icon))))
     for f in (HERE / "packaging/fonts").glob("*.ttf"):
         QtGui.QFontDatabase.addApplicationFont(str(f))
     win = Window()
