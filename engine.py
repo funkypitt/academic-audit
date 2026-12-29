@@ -666,11 +666,11 @@ def install(run: Runner, step, tell) -> None:
     done = _done()
     venv = base / "venv"
     py = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    env = clean_env(UV_PYTHON_INSTALL_DIR=str(base / "python"), UV_CACHE_DIR=str(base / "cache"), UV_NO_CONFIG="1")
+    env = clean_env(MACOSX_DEPLOYMENT_TARGET="14.0", UV_PYTHON_INSTALL_DIR=str(base / "python"), UV_CACHE_DIR=str(base / "cache"), UV_NO_CONFIG="1")
     source = base / "toolkit"
     # The versions this was tested with. Libraries move on their own: twice in two days (pandas 3, rapidocr 3.10) a
     # fresh install could no longer check p-values, then no longer read a PDF.
-    versions = HERE / "packaging/engine-versions.txt"
+    versions = HERE / ("packaging/engine-versions-macos.txt" if sys.platform == "darwin" else "packaging/engine-versions.txt")
 
     def sh(*argv, timeout=3600):
         code, out = run.run(argv, env=env, timeout=timeout, line=lambda t: tell(t))
@@ -714,7 +714,7 @@ def install(run: Runner, step, tell) -> None:
 
     def reading():
         extra = [] if sys.platform == "darwin" else ["--index-url", "https://download.pytorch.org/whl/cpu"]
-        sh(_uv(run, lambda *a: None), "pip", "install", "--python", py, "torch", "torchvision", *extra)
+        sh(_uv(run, lambda *a: None), "pip", "install", "--python", py, "torch==2.16.0", "torchvision==0.29.2", *extra)
 
     def checks():
         sh(_uv(run, lambda *a: None), "pip", "install", "--python", py, "-c", versions, "-e", source, "xlrd", "pyreadstat")

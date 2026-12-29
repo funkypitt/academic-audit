@@ -6,7 +6,7 @@ on them, each signal gets a second look, and a report says in plain words what d
 | Your computer | File |
 |---|---|
 | Ubuntu 24.04 or newer, Debian 13, and relatives (x86-64) | `academic-audit_0.1.3_amd64.deb` |
-| Mac with an Apple chip (M1 or newer) | `academic-audit_0.1.3_macos_apple-silicon.dmg` |
+| Mac with an Apple chip (M1 or newer), macOS 14 or newer | `academic-audit_0.1.3_macos_apple-silicon.dmg` |
 
 **Linux:** `sudo apt install ./academic-audit_0.1.3_amd64.deb`
 

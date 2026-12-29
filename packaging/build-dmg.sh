@@ -36,11 +36,12 @@ pyinstaller --noconfirm --windowed --name "$NAME" --icon "$WORK/academic-audit.i
   --hidden-import PyQt5.QtSvg \
   --add-data "$PWD/raw_data.py:." --add-data "$PWD/adapters:adapters" \
   --add-data "$PWD/tests/sample.csv:tests" --add-data "$PWD/tests/sample.pdf:tests" \
-  --add-data "$PWD/packaging/toolkit.patch:packaging" --add-data "$PWD/packaging/engine-versions.txt:packaging" \
+  --add-data "$PWD/packaging/toolkit.patch:packaging" --add-data "$PWD/packaging/engine-versions-macos.txt:packaging" \
   --add-data "$PWD/packaging/whole_review.yaml:packaging" --add-data "$PWD/packaging/academic-audit.svg:packaging" \
   --add-data "$PWD/packaging/fonts:packaging/fonts" --add-data "$PWD/packaging/bin/LICENSE.science-audit:packaging/bin" \
   --add-data "$BIN:packaging/bin/$(basename "$BIN")" --specpath "$WORK" --workpath "$WORK/build" academic_audit.py
 plutil -replace CFBundleShortVersionString -string "$VERSION" "dist/$NAME.app/Contents/Info.plist"
+plutil -replace LSMinimumSystemVersion -string 14.0 "dist/$NAME.app/Contents/Info.plist"
 plutil -replace NSHighResolutionCapable -bool true "dist/$NAME.app/Contents/Info.plist"
 # Ad hoc signature: on Apple Silicon an unsigned program does not start at all.
 codesign --force --deep --sign - "dist/$NAME.app"

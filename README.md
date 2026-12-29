@@ -62,7 +62,7 @@ Take the file for your computer from the [latest release](https://github.com/fun
 
 - **Linux** (x86-64, Python 3.12 or newer: Ubuntu 24.04, Debian 13 and relatives):
   `sudo apt install ./academic-audit_*_amd64.deb`
-- **Mac with an Apple chip:** open the .dmg and drag the app to Applications. It is not signed by Apple, so the first
+- **Mac with an Apple chip, macOS 14 or newer:** open the .dmg and drag the app to Applications. It is not signed by Apple, so the first
   start is refused: open System Settings › Privacy & Security and click **Open Anyway**. Intel Macs are not supported.
   The checks are tested on a Mac by the build; reading a paper with an assistant is not yet.
 
