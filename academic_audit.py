@@ -15,7 +15,7 @@ import engine
 from biases import BIASES, SOURCES
 from words import LANGS, ORDER, W, described
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 Qt = QtCore.Qt
 HERE = Path(__file__).resolve().parent
 SITES = {"claude": "https://claude.com/product/claude-code", "agy": "https://antigravity.google/",
@@ -211,6 +211,13 @@ def earlier():
     return out
 
 
+def assistant_name(who):
+    """"Claude Opus", "Gemini (gemini-4-neon-high)": the model that will do the work, by name."""
+    if who == "claude":
+        return f"Claude {engine.claude_model().capitalize()}"
+    return NAMES.get(who, "") + (f" ({settings['agy_model']})" if who == "agy" and settings.get("agy_model") else "")
+
+
 class Files(Page):
     def __init__(self, win, files):
         super().__init__(win, _("your_files"))
@@ -255,7 +262,7 @@ class Files(Page):
         self.sure.toggled.connect(lambda on: self.go.setEnabled(on))
         self.col.addWidget(label(_("which_check"), "head"))
         who = settings.get("assistant")
-        self.full = self.radio(_("full_local") if who == "local" else _("full", NAMES.get(who, ""), FIRMS.get(who, ""))) if who else None
+        self.full = self.radio(_("full_local") if who == "local" else _("full", assistant_name(who), FIRMS.get(who, ""))) if who else None
         self.quick = self.radio(_("quick"))
         (self.full if self.full and any(f["role"] == "article" for f in files) else self.quick).setChecked(True)
         self.warn = label("", "warn")
@@ -500,7 +507,8 @@ def save_pdf(report, name, to, case):
     p.setPageMargins(18, 18, 18, 18, QtPrintSupport.QPrinter.Millimeter)
     p.setOutputFileName(to)
     parts = [sheet("#000000"), f"<h1>{esc(name)}</h1><p class=dim>Academic Audit {VERSION} · {esc(report['date'])}"
-             + (f" · {NAMES[report['assistant']]}" if report.get("assistant") else "") + "</p>",
+             + (f" · {(report.get('model') or {}).get('name') or NAMES[report['assistant']]}" if report.get("assistant") else "")
+             + "</p>",
              f"<p class=dim>{esc(_('anomaly_note'))}</p>", overview(report)]
     for level in (1, 2, 3):
         items = [i for i in report["items"] if i["level"] == level]
@@ -686,6 +694,8 @@ def overview(r):
             f"<p><b>{esc(g['claim'])}</b><br>{esc(g['because'])}" + (f"<br><small>{esc(_('see_points'))} " + " · ".join(
                 f'<a href="item:{esc(x)}">{esc(titles[x])}</a>' for x in g["items"] if x in titles) + "</small>" if g["items"] else "")
             + "</p>" for g in r["grounds"]))
+    if r.get("assistant") and (r.get("model") or {}).get("name"):
+        out.append(f"<p><small>{esc(_('model'))} : {esc(r['model']['name'])}</small></p>")
     if not any(i["level"] < 4 for i in r["items"]) and state.get("paper_review") != "failed":
         out.append(f"<p>{esc(_('nothing_found'))}</p>")
     out.append("<p>" + "<br>".join(f"{esc(_('level%d' % n))}: {c}" for n in (1, 2, 3, 4)
@@ -733,7 +743,14 @@ class AssistantBox(QtWidgets.QWidget):
         self.models.activated.connect(lambda i: (keep(local_model=self.models.itemData(i)), self.check()))
         self.models.hide()
         form.addWidget(self.models)
+        self.lines = QtWidgets.QComboBox()              # Claude's or Gemini's model
+        self.lines.setAccessibleName(_("model"))
+        self.lines.activated.connect(self.pick_model)
+        self.lines.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.lines.setMinimumContentsLength(20)
+        self.lines.hide()
         v.insertWidget(3, self.mine)                     # under its own choice
+        self.places = v
         self.note = label("", "dim")
         v.addWidget(self.note)
         self.get = button(_("get_it"), lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(SITES[self.who()])))
@@ -744,6 +761,32 @@ class AssistantBox(QtWidgets.QWidget):
         self.buttons("")
         if self.group.checkedId() < 0:
             self.state = "none"
+        self.offer()
+
+    def offer(self, gemini=()):
+        """The models of the chosen assistant, the recommended one first and chosen unless the person decides otherwise."""
+        who = self.who() if self.group.checkedId() >= 0 else None
+        self.lines.clear()
+        if who == "claude":
+            for m in engine.CLAUDE_MODELS:
+                first = f" ({_('recommended')})" if m == engine.CLAUDE_MODELS[0] else ""
+                self.lines.addItem(f"Claude {m.capitalize()}{first} · {_('m_' + m)}", m)
+            self.lines.setCurrentIndex(engine.CLAUDE_MODELS.index(engine.claude_model()))
+        elif who == "agy" and gemini:
+            for m in gemini:
+                self.lines.addItem(m + (f" ({_('recommended')})" if m == gemini[0] else ""), m)
+            self.lines.setCurrentIndex(gemini.index(settings["agy_model"]) if settings.get("agy_model") in gemini else 0)
+        elif who == "agy":
+            w = self.win.work(lambda w: engine.gemini_models(w.runner))
+            w.ended.connect(lambda names, error: self.offer(names) if names and self.who() == "agy" else None)
+            w.start()
+        self.places.removeWidget(self.lines)            # under its own assistant
+        self.places.insertWidget(2 if who == "agy" else 1, self.lines)
+        self.lines.setVisible(self.lines.count() > 0)
+
+    def pick_model(self, n):
+        keep(**{"claude_model" if self.who() == "claude" else "agy_model": self.lines.itemData(n)})
+        self.check()
 
     def who(self):
         return ("claude", "agy", "local", None)[self.group.checkedId()]
@@ -757,6 +800,8 @@ class AssistantBox(QtWidgets.QWidget):
     def check(self):
         who = self.who()
         self.state = "ready" if who is None else "checking"
+        if (who == "claude") != (self.lines.itemData(0) in engine.CLAUDE_MODELS) or who not in ("claude", "agy"):
+            self.offer()
         self.buttons("")
         self.note.setText("" if who is None else _("checking_local" if who == "local" else "checking"))
         self.changed.emit()
@@ -795,7 +840,9 @@ class AssistantBox(QtWidgets.QWidget):
         if who != self.who():
             return
         self.state = state
-        self.note.setText(_(state))
+        self.note.setText(_(state) + (f" · {engine.USED[who]}" if state == "ready" and engine.USED.get(who) else ""))
+        if who == "claude" and state == "signed_out" and engine.claude_model() != engine.CLAUDE_MODELS[0]:
+            self.note.setText(_("model_refused"))
         self.buttons(state)
         if state == "ready":
             keep(assistant=who)

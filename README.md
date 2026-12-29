@@ -44,8 +44,10 @@ lists of risks agreed at 0.80 to 1.00 between two plain readings, 0.88 to 1.00 m
 
 Reading the paper and double-checking the signals needs one of these, chosen at the first start:
 
-- a **Claude** subscription, through Claude Code;
-- a **Google** account (Gemini), through Antigravity;
+- a **Claude** subscription, through Claude Code. **Claude Sonnet is recommended** and chosen by default: every measurement
+  below was made with it, and Opus did no better on our cases (biases in three studies, similar panels in eleven papers) for
+  about twice the usage. Opus and Fable can be chosen;
+- a **Google** account (Gemini), through Antigravity, with a choice among the account's models;
 - **your own model**, on this computer or your private network (llama.cpp, LM Studio, Ollama). Nothing goes on the
   internet. The larger the model's context, the deeper the review: by parts, in one go from 96 000 tokens, complete from
   200 000. The two larger settings have not yet been proven on a full review;

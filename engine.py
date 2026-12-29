@@ -166,6 +166,32 @@ def which(name):
 
 # ---- the assistants -------------------------------------------------------------------------
 
+#: Claude Code's own names: each means the latest model of its line. The first is recommended and chosen by default.
+#: Sonnet, because every check was measured with it, and because on 29 December 2026 Opus did no better on our cases
+#: (three clinical studies, eleven papers with similar panels) for about twice the usage. The long reading of a paper by
+#: the toolkit has not been compared.
+CLAUDE_MODELS = ("sonnet", "opus", "fable")
+
+
+def claude_model() -> str:
+    m = load_settings().get("claude_model")
+    return m if m in CLAUDE_MODELS else CLAUDE_MODELS[0]
+
+
+def gemini_models(run: Runner) -> list[str]:
+    """The account's Gemini models, the recommended one first: lists differ from one account to another."""
+    _, out = run.run([which("agy") or "agy", "models"], timeout=40, env=clean_env(BROWSER="true"))
+    names = [x.split()[0] for x in out.splitlines() if x.startswith("gemini") and x.split() and "orchestrator" not in x]
+    return sorted(names, key=lambda n: not n.endswith("-high"))
+
+
+def used(who: str, model: str) -> None:
+    """The exact model that answered, for the report and the settings."""
+    USED[who] = model
+
+
+USED: dict[str, str] = {}
+
 def ask(who: str, prompt: str, run: Runner, timeout=600, pictures: Path | None = None) -> str:
     """One answer on the person's subscription; no tools, except looking at the files of `pictures`."""
     empty = pictures or home() / "empty"
@@ -174,7 +200,7 @@ def ask(who: str, prompt: str, run: Runner, timeout=600, pictures: Path | None =
     if who == "local":
         return ask_local(prompt, run, timeout)
     if who == "claude":
-        code, out = run.run([which("claude") or "claude", "-p", "--output-format", "json", "--model", "sonnet",
+        code, out = run.run([which("claude") or "claude", "-p", "--output-format", "json", "--model", claude_model(),
                              "--safe-mode", "--no-session-persistence", *look], stdin=prompt, timeout=timeout, cwd=empty)
         for text in reversed(out.splitlines()):
             try:
@@ -182,6 +208,9 @@ def ask(who: str, prompt: str, run: Runner, timeout=600, pictures: Path | None =
             except ValueError:
                 continue
             if isinstance(d, dict) and d.get("type") == "result" and not d.get("is_error"):
+                spent = d.get("modelUsage") or {}
+                if spent:
+                    used("claude", max(spent, key=lambda m: (spent[m] or {}).get("outputTokens", 0)))
                 return str(d.get("result") or "")
         raise Failed("assistant_failed", out[-3000:])
     # BROWSER: a lost sign-in must come back as an error here, never as an unexplained Google page.
@@ -201,15 +230,14 @@ def ask(who: str, prompt: str, run: Runner, timeout=600, pictures: Path | None =
         if isinstance(d, dict) and d.get("event") == "result":
             r = d.get("result") or {}
             if r.get("status") == "SUCCESS":
+                used("agy", model or "")
                 return str(r.get("response") or "")
     raise Failed("assistant_failed", out[-3000:])
 
 
 def agy_model(run: Runner) -> str | None:
-    """The account's first Gemini at high effort: lists differ from one account to another."""
-    _, out = run.run([which("agy") or "agy", "models"], timeout=40, env=clean_env(BROWSER="true"))
-    names = [x.split()[0] for x in out.splitlines() if x.startswith("gemini") and x.split()]
-    return next((n for n in names if n.endswith("-high")), names[0] if names else None)
+    names, wanted = gemini_models(run), load_settings().get("agy_model")
+    return wanted if wanted in names else names[0] if names else None
 
 
 # ---- an assistant on this computer: any server speaking the usual chat language --------------------------
@@ -984,7 +1012,8 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
     elif who and articles:
         extra = [x for f in files if f["role"] == "supplement" for x in ("--supplement", originals / f["copy"])]
         if who == "claude":
-            engine = ["--backend", "claude", "--model", "sonnet", "--max-budget-usd", "10"]
+            engine = ["--backend", "claude", "--model", claude_model(), "--max-budget-usd",
+                      {"sonnet": "15", "opus": "30"}.get(claude_model(), "60")]     # a guard against a runaway, not a bill
         elif server:
             # the toolkit's own agent loop, spoken to by the same chat language; its key is only a word here
             engine = ["--backend", "openrouter", "--model", server["model"], "--pipeline",
@@ -1065,6 +1094,8 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
             report["unchecked"].append("words_failed")
             run.log.append(e.details)
     report["items"].sort(key=lambda i: i["level"])
+    if who in USED and not report.get("model"):
+        report["model"] = {"name": USED[who]}
     save_report(case, report)
     return report
 

@@ -75,6 +75,17 @@ for code in (os.environ.get("LANGS_ONLY") or ",".join(a.LANGS)).split(","):
     win.show_page(a.Settings(win))
     shot(win, "9-settings")
     box = win.centralWidget().findChild(a.AssistantBox)
+    box.group.button(0).setChecked(True)                # Claude: the recommended model is said, first and chosen
+    box.offer()
+    assert box.lines.isVisible() and box.lines.count() == 3 and box.lines.currentIndex() == 0 and a._("recommended") in box.lines.itemText(0)
+    assert a._("recommended") not in box.lines.itemText(1) and a.engine.claude_model() == a.engine.CLAUDE_MODELS[0]
+    a.keep(claude_model=a.engine.CLAUDE_MODELS[1])
+    box.offer()
+    assert box.lines.currentIndex() == 1 and a.assistant_name("claude").endswith(a.engine.CLAUDE_MODELS[1].capitalize())
+    a.keep(claude_model="gone")                          # a line that no longer exists falls back on the recommended one
+    assert a.engine.claude_model() == a.engine.CLAUDE_MODELS[0]
+    a.keep(claude_model=None)
+    shot(win, "9a-models")
     box.group.button(2).setChecked(True)
     box.buttons("")
     box.local_answer({"models": ["/m/qwen-big.gguf", "other"], "model": "/m/qwen-big.gguf", "context": 131072,
