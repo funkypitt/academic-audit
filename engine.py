@@ -1562,7 +1562,7 @@ def own_figures(text: str, item: dict) -> list[str]:
     out = []
     for x in sorted(numbers(text) - have, key=lambda n: float(n)):
         v, places = float(x), len(x.split(".")[1]) if "." in x else 0
-        near = any(abs(round(k * f, places) - v) < 10 ** -places * .51 for k in values for f in (1, 100, .01))
+        near = any(abs(k * f - v) <= 10 ** -places * .5 + 1e-9 for k in values for f in (1, 100, .01))
         if len(x.replace(".", "")) >= 2 and not near:
             out.append(x)
     return out[:12]

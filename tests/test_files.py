@@ -34,4 +34,7 @@ d = Path(tempfile.mkdtemp())                          # names that say nothing: 
 word(d / "document1.docx", "Additional file 1. Supplementary table of doses " + "x " * 9000)
 word(d / "document2.docx", "Title. Abstract Background. Keywords: a, b. Introduction")
 assert {f["name"]: f["role"] for f in e.sort_files([d])} == {"document1.docx": "supplement", "document2.docx": "article"}
+# figures the assistant worked out itself are told apart from those it was given, rounding and spaces aside
+item = {"cases": [{"numbers": {"n": 13488, "max": 49997.0, "share": .1455}}], "words": {"detail": "1962"}}
+assert e.own_figures("13 488 valeurs, 49\u202f997, 14,55 %, 14,6 %, 15 %, 0.15, et 1962 cas", item) == ["1962"]
 print("ok")
