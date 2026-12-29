@@ -800,13 +800,14 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
         elif server:
             # the toolkit's own agent loop, spoken to by the same chat language; its key is only a word here
             engine = ["--backend", "openrouter", "--model", server["model"], "--pipeline",
-                      HERE / "packaging/whole_review.yaml" if local_depth(server) == "whole" else "proofreading_only"]
+                      HERE / "packaging/whole_review.yaml" if local_depth(server) == "whole" else "proofreading_only",
+                      "--timeout", str(3 * 3600)]                 # a home computer reads slowly
         else:
             engine = ["--backend", "antigravity"] + (["--model", m] if (m := agy_model(run)) else [])
         path = os.pathsep.join([str(py.parent), clean_env()["PATH"]])
         code, out = run.run([py, "-m", "forensic_metascience_ai_toolkit.cli", "analyze", work, *engine, "--verbose",
                              "--no-pdf", "--no-bundle", *([] if server else ["--no-image-forensics"]), *extra], line=tell,
-                            timeout=3 * 3600, cwd=case,
+                            timeout=(9 if server else 3) * 3600, cwd=case,
                             env=clean_env(PATH=path, METASCIENCE_NO_DB_PUSH="1", BROWSER="true", **({
                                 "OPENROUTER_BASE_URL": server["url"] + "/v1", "OPENROUTER_API_KEY": "local",
                                 "NO_PROXY": "*"} if server else {})))
@@ -816,6 +817,8 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
             run.log.append(out[-3000:])
             report["model"]["reading"] = "parts"
             local_review(case, report, lang_name, run, tell)
+            report["coverage"][-1].update(state="partly" if report["coverage"][-1]["state"] == "done" else "failed",
+                                          why="the reading in one go failed; read part by part")
         else:
             cover(report, "paper_review", "done" if found else "failed", "" if found else out[-400:])
         if not found and server:

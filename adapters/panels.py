@@ -14,7 +14,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-ALIKE = .9
+ALIKE = .92
 LIMIT = 260                     # panels compared, the largest first
 SECONDS = 420
 
@@ -59,13 +59,30 @@ def is_picture(c):
         return False
     if np.median(c) >= 235 and c[:2].min() < 110 and c[-2:].min() < 110:
         return False                                # letters fill their box from top to bottom
-    return ((c > 45) & (c < 235)).mean() > .35
+    return ((c > 45) & (c < 235)).mean() > .35 and not is_writing(c)
+
+
+def is_writing(c):
+    """Letters: strokes much thinner than they are tall, on white. Bands are wider than tall."""
+    if np.percentile(c, 90) < 236:
+        return False
+    dark, runs = c < 128, []
+    for y in range(int(.2 * len(c)), int(.8 * len(c)), max(1, len(c) // 12)):
+        edges = np.flatnonzero(np.diff(np.concatenate([[0], dark[y].astype(np.int8), [0]])))
+        runs += list(edges[1::2] - edges[::2])
+    return bool(runs) and float(np.mean(runs)) < .42 * len(c)
 
 
 def lanes(c):
     p = 255 - cv2.GaussianBlur(cv2.resize(c, (200, 40)), (0, 0), 2).astype(float).min(0)
     b = (p - p.min()) / (np.ptp(p) + 1e-6) > .45
     return int((np.diff(b.astype(int)) == 1).sum() + b[0])
+
+
+def textured(c):
+    """A field of cells or tissue, not two bands on an even ground."""
+    ground = np.bincount(c.ravel(), minlength=256).argmax()
+    return (np.abs(c.astype(int) - ground) > 14).mean() > .35
 
 
 def boxes(path):
@@ -80,7 +97,7 @@ def boxes(path):
             continue
         c = g[y + 2:y + h - 2, x + 2:x + w - 2]
         # one or two bands look alike by chance: three lanes, or a field with texture
-        if c.size and is_picture(c) and (lanes(c) >= 3 or c.size >= 20000 and w / h < 2.5):
+        if c.size and is_picture(c) and (lanes(c) >= 3 or c.size >= 20000 and w / h < 2.5 and textured(c)):
             found.append(((int(x + 2), int(y + 2), int(w - 4), int(h - 4)), c))
     return found
 
@@ -118,18 +135,28 @@ def compare(pair):
     return max(alike(pair), alike(pair[::-1]))
 
 
-def show(members, out):
-    """The group's panels one under the other, each with its number."""
+def show(found, out):
+    """The strongest pairs, 1A beside 1B; B is put back the way round it was matched."""
     rows = []
-    for n, m in enumerate(members[:8], 1):
-        c = cv2.cvtColor(m["crop"], cv2.COLOR_GRAY2BGR)
-        s = min(760 / c.shape[1], 220 / c.shape[0], 3)
-        c = cv2.resize(c, None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC)
-        row = np.full((c.shape[0] + 14, 840, 3), 255, np.uint8)
-        row[7:7 + c.shape[0], 60:60 + c.shape[1]] = c
-        cv2.putText(row, str(n), (12, 34), cv2.FONT_HERSHEY_SIMPLEX, .9, (0, 0, 0), 2, cv2.LINE_AA)
-        rows.append(row)
+    for n, (a, b, how) in enumerate(found, 1):
+        row, height = np.full((250, 1100, 3), 255, np.uint8), 0
+        for k, c in enumerate((a, b)):
+            z = min(520 / c.shape[1], 200 / c.shape[0], 4)
+            c = cv2.resize(c, None, fx=z, fy=z, interpolation=cv2.INTER_AREA if z < 1 else cv2.INTER_CUBIC)
+            if k and how != "same":
+                c = c[:, ::-1] if how == "mirror" else c[::-1, ::-1]
+            left = 10 + k * 550
+            row[32:32 + c.shape[0], left:left + c.shape[1]] = cv2.cvtColor(c, cv2.COLOR_GRAY2BGR)
+            name = f"{n}{'AB'[k]}" + (f" ({'mirrored' if how == 'mirror' else 'turned 180'} here to compare)"
+                                      if k and how != "same" else "")
+            cv2.putText(row, name, (left, 23), cv2.FONT_HERSHEY_SIMPLEX, .7, (0, 0, 0), 2, cv2.LINE_AA)
+            height = max(height, 40 + c.shape[0])
+        rows.append(row[:height])
     cv2.imwrite(str(out), np.vstack(rows))
+
+
+def where(m):
+    return {"file": m["file"], "page": m["page"], "picture": Path(m["picture"]).name, "box": m["box"]}
 
 
 def main():
@@ -171,15 +198,20 @@ def main():
         groups[top(i)].append(i)
     signals = []
     for g in sorted((g for g in groups.values() if len(g) > 1), key=len, reverse=True):
-        mine = [x for x in links if x[0] in g]
-        best = max(mine, key=lambda x: x[2])
+        mine = sorted((x for x in links if x[0] in g), key=lambda x: -x[2])
+        best, shown, used = mine[0], [], {}
+        for x in mine:                                 # the strongest pairs, no panel more than twice
+            if len(shown) < 5 and max(used.get(x[0], 0), used.get(x[1], 0)) < 2:
+                shown.append(x)
+                used[x[0]], used[x[1]] = used.get(x[0], 0) + 1, used.get(x[1], 0) + 1
         pic = out / f"alike_{len(signals) + 1}.png"
-        show([P[i] for i in g], pic)
+        show([(P[i]["crop"], P[j]["crop"], how) for i, j, q, how, sx in shown], pic)
         signals.append({"kind": "panels_alike", "files": sorted({P[i]["file"] for i in g}), "score": round(best[2], 3),
                         "picture": str(pic), "evidence": {
                             "panels": len(g), "likeness": round(best[2], 3), "how": sorted({x[3] for x in mine}),
-                            "places": [{"file": P[i]["file"], "page": P[i]["page"],
-                                        "picture": Path(P[i]["picture"]).name, "box": P[i]["box"]} for i in g[:12]]}})
+                            "pairs": [{"pair": n, "likeness": round(x[2], 3), "how": x[3], "a": where(P[x[0]]), "b": where(P[x[1]])}
+                                      for n, x in enumerate(shown, 1)],
+                            "places": [where(P[i]) for i in g[:12]]}})
     print(json.dumps({"signals": signals, "gaps": gaps, "figures": len(pics), "panels": total}, ensure_ascii=False))
 
 
