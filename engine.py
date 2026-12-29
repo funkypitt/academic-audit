@@ -584,7 +584,11 @@ def _uv(run: Runner, tell) -> str:
     return str(tool)
 
 
-INSTALL_STEPS = ("step_python", "step_toolkit", "step_reading", "step_checks", "step_tools", "step_verify")
+def reading_models() -> Path:
+    return home() / "engine" / "reading-models"
+
+
+INSTALL_STEPS = ("step_python", "step_toolkit", "step_reading", "step_checks", "step_tools", "step_models", "step_verify")
 
 
 def install(run: Runner, step, tell) -> None:
@@ -600,6 +604,9 @@ def install(run: Runner, step, tell) -> None:
     py = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     env = clean_env(UV_PYTHON_INSTALL_DIR=str(base / "python"), UV_CACHE_DIR=str(base / "cache"), UV_NO_CONFIG="1")
     source = base / "toolkit"
+    # The versions this was tested with. Libraries move on their own: twice in two days (pandas 3, rapidocr 3.10) a
+    # fresh install could no longer check p-values, then no longer read a PDF.
+    versions = HERE / "packaging/engine-versions.txt"
 
     def sh(*argv, timeout=3600):
         code, out = run.run(argv, env=env, timeout=timeout, line=lambda t: tell(t))
@@ -636,7 +643,7 @@ def install(run: Runner, step, tell) -> None:
         built = HERE / "packaging/bin" / f"{sys.platform}-{os.uname().machine if os.name == 'posix' else 'x86_64'}"
         if built.is_dir():
             shutil.copytree(built, base / "tools/science-audit/bin", dirs_exist_ok=True)
-        sh(_uv(run, lambda *a: None), "pip", "install", "--python", py, "-e", base / "tools/image-analysis",
+        sh(_uv(run, lambda *a: None), "pip", "install", "--python", py, "-c", versions, "-e", base / "tools/image-analysis",
            base / "tools/rng-detector", "defusedxml", "threadpoolctl", "requests", "httpx", "pyarrow")
         sh(py.with_name("rngdetect" + (".exe" if os.name == "nt" else "")), "build-index", "--out", base / "rng-index",
            "--generators", "numpy_,python_random", "--max-seed", "99", "--jobs", "4")
@@ -646,18 +653,46 @@ def install(run: Runner, step, tell) -> None:
         sh(_uv(run, lambda *a: None), "pip", "install", "--python", py, "torch", "torchvision", *extra)
 
     def checks():
-        sh(_uv(run, lambda *a: None), "pip", "install", "--python", py, "-e", source, "xlrd", "pyreadstat", "pandas<3")
+        sh(_uv(run, lambda *a: None), "pip", "install", "--python", py, "-c", versions, "-e", source, "xlrd", "pyreadstat")
+
+    def models():
+        """The document reader's own models, about 500 MB: fetched now, not in the middle of a first review."""
+        folder, over = reading_models(), threading.Event()
+
+        def size():
+            while not over.wait(2):
+                try:
+                    tell(f"{sum(f.stat().st_size for f in folder.rglob('*') if f.is_file()) // 1000000} MB")
+                except OSError:
+                    pass
+        threading.Thread(target=size, daemon=True).start()
+        try:
+            for _ in range(3):                         # a cut connection takes up where it stopped
+                code, out = run.run([py, HERE / "adapters/read_pdf.py", HERE / "tests/sample.pdf"],
+                                    env={**env, "HF_HOME": str(folder)}, timeout=2400)
+                if not code and "thirty volunteers" in out.lower():
+                    return
+        finally:
+            over.set()
+        raise Failed("install_failed", out[-4000:])
 
     def verify():
         code, out = run.run([py, HERE / "raw_data.py", HERE / "tests/sample.csv"], env=env, timeout=120)
         if code or '"copied_block"' not in out:
+            raise Failed("install_failed", out[-4000:])
+        code, out = run.run([py, HERE / "adapters/read_pdf.py", HERE / "tests/sample.pdf"], timeout=300,
+                            env={**env, "HF_HOME": str(reading_models()), "HF_HUB_OFFLINE": "1"})
+        if code or "312.4" not in out:
+            raise Failed("install_failed", out[-4000:])
+        code, out = run.run([py, HERE / "adapters/paper_text.py", HERE / "tests/sample.pdf"], env=env, timeout=200)
+        if code or '"computed_p": "0.036' not in out:
             raise Failed("install_failed", out[-4000:])
         code, out = run.run([py, "-m", "forensic_metascience_ai_toolkit.cli", "tool", "run", "grim_check", "--json",
                              '{"mean": 5.51, "n": 30, "decimals": 2, "data_type": "likert"}'], env=env, timeout=180)
         if "suspicious" not in out and "impossible" not in out:
             raise Failed("install_failed", out[-4000:])
 
-    for name, act in zip(INSTALL_STEPS, (python, toolkit, reading, checks, tools, verify)):
+    for name, act in zip(INSTALL_STEPS, (python, toolkit, reading, checks, tools, models, verify)):
         step(name)
         if name in done and name != "step_verify":
             continue
@@ -856,7 +891,8 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
         code, out = run.run([py, "-m", "forensic_metascience_ai_toolkit.cli", "analyze", work, *engine, "--verbose",
                              "--no-pdf", "--no-bundle", *([] if server else ["--no-image-forensics"]), *extra], line=tell,
                             timeout=(9 if server else 3) * 3600, cwd=case,
-                            env=clean_env(PATH=path, METASCIENCE_NO_DB_PUSH="1", BROWSER="true", **({
+                            env=clean_env(PATH=path, METASCIENCE_NO_DB_PUSH="1", BROWSER="true", **({"HF_HOME": str(
+                                reading_models())} if reading_models().is_dir() else {}), **({
                                 "OPENROUTER_BASE_URL": server["url"] + "/v1", "OPENROUTER_API_KEY": "local",
                                 "NO_PROXY": "*"} if server else {})))
         (case / "engine.log").write_text(out, "utf-8")
