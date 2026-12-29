@@ -27,7 +27,11 @@ TOOLKIT_COMMIT = "216e183"
 DATA = {".xls", ".xlsx", ".xlsm", ".csv", ".tsv", ".sav", ".dta"}
 FIGURE = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
 TEXT = {".pdf", ".xml", ".docx", ".html", ".htm"}
-SUPPLEMENT = re.compile(r"supp|append|annex|additional|\besm\b|(^|[_-])si([_-]|\d|$)|(^|[_-])s\d+", re.I)
+#: Names publishers give to supplements: MOESM1_ESM (Springer), mmc1 (Elsevier), pone.0123.s001 (PLOS), Table S1...
+#: Springer's articles start with "s" and a long number (s12940-026-...): those are not supplements.
+SUPPLEMENT = re.compile(r"supp|append|annex|annexe|anhang|additional|(^|[^a-z])(mo)?esm\d*([^a-z]|$)|(^|[^a-z])mmc\d+|"
+                        r"(^|[^a-z0-9])si([^a-z]|\d|$)|(^|[^a-z0-9])(table|fig(ure)?|file|text|data)?[ _-]?s\d{1,3}(?!\.0-)([^0-9]|$)|"
+                        r"peer.?review|reporting.?summary|checklist|protocol|cover.?letter|response.?to", re.I)
 IMAGES = "The-Metascience-Observatory/metascience-observatory-image-analysis"
 IMAGES_COMMIT = "2239e73ffd8e8fd663d9fbca12f65b4b9b71cf57"
 SEEDS = "The-Metascience-Observatory/metascience-observatory-rng-detector"
@@ -603,6 +607,26 @@ def reading_models() -> Path:
     return home() / "engine" / "reading-models"
 
 
+def stamp(step: str) -> str:
+    """The name under which a step is marked as done: it changes with what the step installs."""
+    import hashlib
+    what = {"step_toolkit": TOOLKIT_COMMIT.encode() + (HERE / "packaging/toolkit.patch").read_bytes()}.get(step)
+    return step + ("@" + hashlib.sha256(what).hexdigest()[:10] if what else "")
+
+
+def _done() -> set:
+    try:
+        return set(json.loads((home() / "engine/done.json").read_text()))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def outdated() -> bool:
+    """The app's own engine was installed by an earlier version and one of its parts has changed since."""
+    done = _done()
+    return bool(done) and any(stamp(s) not in done for s in INSTALL_STEPS)
+
+
 INSTALL_STEPS = ("step_python", "step_toolkit", "step_reading", "step_checks", "step_tools", "step_models", "step_verify")
 
 
@@ -611,10 +635,7 @@ def install(run: Runner, step, tell) -> None:
     base = home() / "engine"
     base.mkdir(parents=True, exist_ok=True)
     marks = base / "done.json"
-    try:
-        done = set(json.loads(marks.read_text()))
-    except (OSError, ValueError):
-        done = set()
+    done = _done()
     venv = base / "venv"
     py = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     env = clean_env(UV_PYTHON_INSTALL_DIR=str(base / "python"), UV_CACHE_DIR=str(base / "cache"), UV_NO_CONFIG="1")
@@ -709,13 +730,13 @@ def install(run: Runner, step, tell) -> None:
 
     for name, act in zip(INSTALL_STEPS, (python, toolkit, reading, checks, tools, models, verify)):
         step(name)
-        if name in done and name != "step_verify":
+        if stamp(name) in done and name != "step_verify":
             continue
         try:
             act()
         except (OSError, StopIteration, KeyError, tarfile.TarError) as e:
             raise Failed("install_failed", f"{name}: {type(e).__name__}: {e}")
-        done.add(name)
+        done = {d for d in done if d.split("@")[0] != name} | {stamp(name)}
         marks.write_text(json.dumps(sorted(done)))
     shutil.rmtree(base / "cache", ignore_errors=True)
 
@@ -757,14 +778,66 @@ def sort_files(paths) -> list[dict]:
             out.append({"path": str(p), "name": p.name, "size": p.stat().st_size, "role": role})
     texts = [f for f in out if f["role"] == "supplement"]
     if texts and not any(f["role"] == "article" for f in out):
-        best = sorted(texts, key=lambda f: (bool(SUPPLEMENT.search(Path(f["name"]).stem)),
-                                            Path(f["name"]).suffix.lower() not in (".pdf", ".xml"), -f["size"]))[0]
+        best = max(texts, key=looks_like_article)
         best["role"] = "article"
-        twin = [f for f in texts if f is not best and Path(f["name"]).stem == Path(best["name"]).stem
-                and {Path(f["name"]).suffix.lower(), Path(best["name"]).suffix.lower()} == {".pdf", ".xml"}]
-        for f in twin:
-            f["role"] = "article"
+        for f in texts:                                # the same article in its other format
+            if f is not best and Path(f["name"]).stem == Path(best["name"]).stem and \
+                    {Path(f["name"]).suffix.lower(), Path(best["name"]).suffix.lower()} == {".pdf", ".xml"}:
+                f["role"] = "article"
     return out
+
+
+def looks_like_article(f: dict) -> tuple:
+    """Names first, then what the first page says: an article has an abstract, a supplement often says it is one."""
+    p = Path(f["path"])
+    kind, start = p.suffix.lower(), _first_words(p).lower()
+    inside = sum(w in start for w in ("abstract", "introduction", "keywords", "doi.org", "received", "accepted", "background",
+                                      "correspondence", "résumé", "zusammenfassung", "resumen"))
+    says_other = bool(re.search(r"supplement(ary|al) (material|information|table|file|appendix|data)|additional file|"
+                                r"supporting information|online appendix", start[:1500]))
+    return (not SUPPLEMENT.search(p.stem), not says_other, kind in (".pdf", ".xml"), min(inside, 3), f["size"])
+
+
+def which_paper(files: list[dict], run: Runner) -> dict:
+    """{"title", "doubt"} for the file now marked as the paper. doubt: "" | "supplement" (it looks like one) |
+    "several" (another file looks just as much like a paper) | "none"."""
+    mine = [f for f in files if f["role"] == "article"]
+    if not mine:
+        return {"title": "", "doubt": "none"}
+    title, py = "", engine_python()
+    if py:
+        code, out = run.run([py, HERE / "adapters/title.py", mine[0]["path"]], timeout=40)
+        try:
+            title = json.loads(out.strip().splitlines()[-1])[mine[0]["path"]]
+        except (ValueError, IndexError, KeyError):
+            pass
+    def good(f):
+        return looks_like_article(f)[:2] == (True, True)
+    same = {Path(f["name"]).stem for f in mine}
+    others = [f for f in files if f["role"] == "supplement" and Path(f["name"]).stem not in same and good(f)
+              and looks_like_article(f)[3] >= 2]
+    return {"title": title, "doubt": "supplement" if not good(mine[0]) else "several" if others or len(same) > 1 else ""}
+
+
+def _first_words(p: Path) -> str:
+    """The start of a document with what is at hand, no engine needed; "" when it cannot be had."""
+    try:
+        if p.suffix.lower() == ".docx":
+            with zipfile.ZipFile(p) as z:
+                if z.getinfo("word/document.xml").file_size > 60_000_000:
+                    return ""
+                return re.sub(r"<[^>]+>", " ", z.read("word/document.xml").decode("utf-8", "replace"))[:40000]
+        if p.suffix.lower() in (".xml", ".html", ".htm"):
+            with open(p, encoding="utf-8", errors="replace") as h:
+                return re.sub(r"<[^>]+>", " ", h.read(200_000))
+        py = engine_python()
+        if p.suffix.lower() == ".pdf" and py:
+            return subprocess.run([str(py), "-c", "import sys, pymupdf\nd = pymupdf.open(sys.argv[1])\n"
+                                   "print(''.join(d[i].get_text() for i in range(min(2, len(d)))))", str(p)],
+                                  capture_output=True, text=True, errors="replace", timeout=20, env=clean_env()).stdout
+    except (OSError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError):
+        pass
+    return ""
 
 
 def _unzip(p: Path) -> list[dict]:
@@ -865,6 +938,18 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
             shutil.copy2(originals / f["copy"], deposit / f["copy"])
     report["items"] = grouped(signals)
 
+    papers = [originals / f["copy"] for f in files if f["role"] == "article"]
+    if papers:                                         # read before anything long: a wrong file is said now, not in an hour
+        rest = [originals / f["copy"] for f in files if f["role"] == "supplement"]
+        code, out = run.run([py, HERE / "adapters/paper_text.py", *papers, "--more", *rest], timeout=400)
+        try:
+            text = json.loads(out.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            raise Failed("article_unreadable", out[-3000:])
+        if sum(len(p["text"]) for p in text["parts"]) < 1500:
+            raise Failed("article_unreadable", f"{[p.name for p in papers]}: {text['parts'][:2]}")
+        (case / "paper_text.json").write_text(json.dumps(text, ensure_ascii=False), "utf-8")
+
     step("doing_tools")
     report["items"] += run_tools(case, files, sorted(deposit.iterdir()), report, run.child())
 
@@ -872,7 +957,12 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
     if who and articles:
         step("doing_review")
         for f in articles:
-            shutil.copy2(originals / f["copy"], work / ("paper" + Path(f["name"]).suffix.lower()))
+            kind = Path(f["name"]).suffix.lower()
+            if kind in (".pdf", ".xml"):
+                shutil.copy2(originals / f["copy"], work / ("paper" + kind))
+        if not list(work.glob("paper.*")):             # the review engine reads a manuscript as plain text
+            text = json.loads((case / "paper_text.json").read_text("utf-8"))
+            (work / "body.md").write_text("\n\n".join(f"## {p['where']}\n\n{p['text']}" for p in text["parts"]), "utf-8")
     server, mute = None, ""
     if who == "local" and articles:
         try:
@@ -1066,23 +1156,19 @@ def run_tools(case: Path, files: list[dict], tables: list[Path], report: dict, r
         return call("random_draws", [py, HERE / "adapters/random_draws.py", index, case / "draws", *tables], 420)
 
     def statcheck():
-        if not papers:
+        try:
+            stat = json.loads((case / "paper_text.json").read_text("utf-8"))["statcheck"]
+        except (OSError, ValueError, KeyError):
             return "nothing_to_check", "", {}
-        state, why, d = call("statcheck", [py, HERE / "adapters/paper_text.py", *papers], 300)
-        if state != "done":
-            return state, why, {}
-        (case / "paper_text.json").write_text(json.dumps(d, ensure_ascii=False), "utf-8")
-        stat = d["statcheck"]
         if not stat.get("success"):
             return "failed", str(stat.get("error")), {}
         wrong = [x for x in stat.get("statistics", []) if x.get("error") and not x.get("correct_at_printed_precision")]
+        paper = next(f["copy"] for f in files if f["role"] == "article")
         return ("done" if stat.get("stats_found") else "nothing_to_check"), "", {"signals": [
-            {"kind": "statcheck", "files": [papers[0].name], "strong": bool(x.get("decision_error")), "evidence": {
+            {"kind": "statcheck", "files": [paper], "strong": bool(x.get("decision_error")), "evidence": {
                 "raw": x["raw"], "reported_p": x["reported_p"].rstrip("0"), "computed_p": f"{float(x['computed_p']):.4g}",
                 "changes_conclusion": bool(x.get("decision_error"))}} for x in wrong]}
 
-    papers = [originals / f["copy"] for f in files if f["role"] == "article"
-              and f["copy"].lower().endswith((".pdf", ".xml"))]
     first = panels()
     with ThreadPoolExecutor(3) as pool:
         jobs = {"panels": None, "statcheck": pool.submit(statcheck), "images": pool.submit(images), "audit_science": pool.submit(science),
@@ -1237,7 +1323,8 @@ def bias_review(case: Path, report: dict, who: str, lang_name: str, run: Runner,
     from concurrent.futures import ThreadPoolExecutor
     out = report["biases"] = {"clinical": None, "designs": [], "question": "", "items": []}
     try:
-        parts = json.loads((case / "paper_text.json").read_text("utf-8"))["parts"]
+        d = json.loads((case / "paper_text.json").read_text("utf-8"))
+        parts, more = d["parts"], "\n\n".join(f"[{p['where']}] {p['text']}" for p in d.get("more", []))
     except (OSError, ValueError, KeyError) as e:
         return cover(report, "biases", "failed", f"no text: {e}")
     whole = "\n\n".join(f"[{p['where']}]\n{p['text']}" for p in parts)
@@ -1292,7 +1379,7 @@ def bias_review(case: Path, report: dict, who: str, lang_name: str, run: Runner,
             rows.update({x["id"]: x for x in one(left)})
     if run.stopped.is_set():
         raise Stopped
-    plain = _plain(whole)
+    plain = _plain(whole + "\n" + more)
     for b in todo:
         x = rows.get(b["id"])
         if not x or x["verdict"] == "no":
@@ -1308,7 +1395,7 @@ def bias_review(case: Path, report: dict, who: str, lang_name: str, run: Runner,
                 if k == "quote":
                     i["unproven"] = True
                 i[k] = ""
-        i["passages"] = passages(whole, b["words"]) if x["verdict"] == "risk" and i["authors"] == "absent" else []
+        i["passages"] = passages(more, b["words"], 2) + passages(whole, b["words"]) if x["verdict"] == "risk" and i["authors"] == "absent" else []
         out["items"].append(i)
     doubt = [i for i in out["items"] if i["passages"]]
     if doubt:                                          # "they never mention it" is checked, not believed

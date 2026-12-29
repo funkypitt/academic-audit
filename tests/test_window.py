@@ -59,7 +59,19 @@ for code in (os.environ.get("LANGS_ONLY") or ",".join(a.LANGS)).split(","):
     win.take_files([str(p) for p in (paper, supp, sample, odd)])
     roles = {f["name"]: f["role"] for f in win.centralWidget().files}
     assert roles == {paper.name: "article", supp.name: "supplement", "sample.csv": "data", odd.name: "unread"}, roles
+    page = win.centralWidget()
+    settle(lambda: page.paper.isVisible(), 30)
+    assert page.go.isEnabled() and not page.sure.isVisible()
     shot(win, "8-files")
+    for f in page.files:                                # the wrong file as the paper: it must be confirmed
+        if f["name"] in (paper.name, supp.name):
+            f["role"] = "article" if f["name"] == supp.name else "supplement"
+    page.look()
+    settle(lambda: page.sure.isVisible(), 30)
+    assert page.sure.isVisible() and not page.go.isEnabled()
+    shot(win, "8b-doubt")
+    page.sure.setChecked(True)
+    assert page.go.isEnabled()
     win.show_page(a.Settings(win))
     shot(win, "9-settings")
     box = win.centralWidget().findChild(a.AssistantBox)

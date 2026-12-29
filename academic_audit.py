@@ -15,7 +15,7 @@ import engine
 from biases import BIASES, SOURCES
 from words import LANGS, ORDER, W, described
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 Qt = QtCore.Qt
 HERE = Path(__file__).resolve().parent
 SITES = {"claude": "https://claude.com/product/claude-code", "agy": "https://antigravity.google/",
@@ -246,6 +246,13 @@ class Files(Page):
         v.addStretch(1)
         area.setWidget(inner)
         self.col.addWidget(area, 1)
+        self.paper = label("", "head")
+        self.doubt = label("", "warn")
+        self.sure = QtWidgets.QCheckBox(_("it_is_right"))
+        for x in (self.paper, self.doubt, self.sure):
+            x.hide()
+            self.col.addWidget(x)
+        self.sure.toggled.connect(lambda on: self.go.setEnabled(on))
         self.col.addWidget(label(_("which_check"), "head"))
         who = settings.get("assistant")
         self.full = self.radio(_("full_local") if who == "local" else _("full", NAMES.get(who, ""), FIRMS.get(who, ""))) if who else None
@@ -254,7 +261,9 @@ class Files(Page):
         self.warn = label("", "warn")
         self.warn.hide()
         self.col.addWidget(self.warn)
-        self.col.addLayout(row(button(_("back"), win.go_home), None, button(_("start"), self.start, True)))
+        self.go = button(_("start"), self.start, True)
+        self.col.addLayout(row(button(_("back"), win.go_home), None, self.go))
+        self.look()
 
     def radio(self, text):
         """A radio button whose sentence wraps."""
@@ -270,6 +279,31 @@ class Files(Page):
 
     def role(self, f, role):
         f["role"] = role
+        self.look()
+
+    def look(self):
+        """Says which paper will be read, by its title; a doubtful one must be confirmed."""
+        self.asked = getattr(self, "asked", 0) + 1
+        mine, files = self.asked, [dict(f) for f in self.files]
+        self.go.setEnabled(False)
+        w = self.win.work(lambda w: engine.which_paper(files, w.runner))
+
+        def end(found, error):
+            if mine != self.asked:                     # a role changed meanwhile
+                return
+            found = found or {"title": "", "doubt": ""}
+            none, doubt = found["doubt"] == "none", found["doubt"] in ("supplement", "several")
+            self.paper.setText(_("paper_none") if none else f"{_('paper_is')}\n{found['title'] or _('paper_no_title')}")
+            self.paper.show()
+            self.doubt.setText(_("doubt_" + found["doubt"]) if doubt else "")
+            self.doubt.setVisible(doubt)
+            self.sure.blockSignals(True)
+            self.sure.setChecked(False)
+            self.sure.blockSignals(False)
+            self.sure.setVisible(doubt)
+            self.go.setEnabled(not doubt)
+        w.ended.connect(end)
+        w.start()
 
     def start(self):
         full = bool(self.full and self.full.isChecked())
@@ -321,6 +355,7 @@ class Progress(Page):
         self.col.addWidget(self.time)
         self.col.addStretch(1)
         self.col.addLayout(row(None, button(_("stop"), self.stop)))
+        self.files = files
         self.t0 = time.monotonic()
         clock = QtCore.QTimer(self)
         clock.timeout.connect(self.tick)
@@ -349,7 +384,7 @@ class Progress(Page):
         elif isinstance(error, engine.Stopped):
             self.win.go_home()
         else:
-            self.win.show_page(Trouble(self.win, error, self.work.runner))
+            self.win.show_page(Trouble(self.win, error, self.work.runner, self.files))
 
 
 def details(error, runner):
@@ -359,11 +394,13 @@ def details(error, runner):
 
 
 class Trouble(Page):
-    def __init__(self, win, error, runner):
+    def __init__(self, win, error, runner, files=None):
         super().__init__(win, _("went_wrong"))
         key = getattr(error, "key", "")
         if key in W:
             self.col.addWidget(label(_(key)))
+        if key == "article_unreadable" and files:
+            self.col.addLayout(row(button(_("change_files"), lambda: win.show_page(Files(win, files)), True), None))
         self.col.addLayout(row(button(_("copy_details"), lambda: QtWidgets.QApplication.clipboard().setText(
             details(error, runner))), None, button(_("home"), win.go_home, True)))
         self.col.addStretch(1)
@@ -574,9 +611,12 @@ def biases_overview(b):
 
 def overview(r):
     out = [f"<h1>{esc(_('overview'))}</h1>"]
+    state = {c["check"]: c["state"] for c in r.get("coverage", [])}
+    if state.get("paper_review") == "failed":
+        out.append(f"<p style='background:#c0392b;color:#ffffff'><b>&nbsp;{esc(_('not_reviewed'))}&nbsp;</b></p>")
     if r.get("summary"):
         out.append(f"<p>{esc(r['summary'])}</p>")
-    if not any(i["level"] < 4 for i in r["items"]):
+    if not any(i["level"] < 4 for i in r["items"]) and state.get("paper_review") != "failed":
         out.append(f"<p>{esc(_('nothing_found'))}</p>")
     out.append("<p>" + "<br>".join(f"{esc(_('level%d' % n))}: {c}" for n in (1, 2, 3, 4)
                                    if (c := sum(i["level"] == n for i in r["items"]))) + "</p>")
@@ -706,7 +746,8 @@ class EngineBox(QtWidgets.QWidget):
 
     def __init__(self, win):
         super().__init__()
-        self.win, self.done, self.error, self.worker = win, bool(engine.engine_python()), None, None
+        self.win, self.error, self.worker = win, None, None
+        self.done = bool(engine.engine_python()) and not engine.outdated()
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         self.steps = Steps(engine.INSTALL_STEPS)
@@ -843,6 +884,23 @@ class Wizard(Page):
         self.win.start(engine.sort_files([HERE / "tests/sample.csv"]), None)
 
 
+class Update(Page):
+    """A newer app with an older engine: only what changed is fetched."""
+
+    def __init__(self, win):
+        super().__init__(win, _("w_update"), 640)
+        area, col = scrolled()
+        self.col.addWidget(area, 1)
+        col.addWidget(label(_("w_engine_text")))
+        box = EngineBox(win)
+        col.addWidget(box)
+        col.addStretch(1)
+        go = button(_("next"), win.go_home, True)
+        go.setEnabled(False)
+        box.changed.connect(lambda: go.setEnabled(box.done))
+        self.col.addLayout(row(None, go))
+
+
 def language_box(after):
     box = QtWidgets.QComboBox()
     box.setAccessibleName(_("language"))
@@ -910,7 +968,12 @@ class Window(QtWidgets.QMainWindow):
         self.setMinimumSize(620, 520)
         self.works = []
         self.paint()
-        self.go_home() if settings.get("set_up") else self.show_page(Wizard(self))
+        if not settings.get("set_up"):
+            self.show_page(Wizard(self))
+        elif engine.outdated():
+            self.show_page(Update(self))
+        else:
+            self.go_home()
 
     def paint(self):
         bg, fg, accent, on, card, press = THEMES[theme()]
