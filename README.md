@@ -37,20 +37,20 @@ Reading the paper and double-checking the signals needs one of these, chosen at 
 API keys found on the computer are never used. With Claude or Gemini the files are sent to Anthropic or Google: choose
 your own model, or none, for a confidential manuscript or patient data.
 
-## Install (Linux, x86-64)
+## Install
 
-Ubuntu, Debian or a relative with Python 3.12 or newer.
+Take the file for your computer from the [latest release](https://github.com/funkypitt/academic-audit/releases/latest).
 
-```bash
-git clone https://github.com/funkypitt/academic-audit.git
-cd academic-audit
-sudo apt install fakeroot
-packaging/build-deb.sh
-sudo apt install ./packaging/academic-audit_*_amd64.deb
-```
+- **Linux** (x86-64, Python 3.12 or newer: Ubuntu 24.04, Debian 13 and relatives):
+  `sudo apt install ./academic-audit_*_amd64.deb`
+- **Mac with an Apple chip:** open the .dmg and drag the app to Applications. It is not signed by Apple, so the first
+  start is refused: open System Settings › Privacy & Security and click **Open Anyway**. Intel Macs are not supported.
+  The checks are tested on a Mac by the build; reading a paper with an assistant is not yet.
 
-The first start guides you and downloads the engine: about 4.3 GB on disk (12 GB free while installing). Or run it
-in place with `python3 academic_audit.py`. Windows and macOS are not ready.
+The first start guides you and downloads the engine: about 4.3 GB on disk (12 GB free while installing). Windows is not
+ready.
+
+To build them yourself: `packaging/build-deb.sh` (needs `fakeroot`) and `packaging/build-dmg.sh` (on a Mac).
 
 ## How far to trust it
 
@@ -81,4 +81,5 @@ The code of this repository is under the MIT licence. The parts it uses keep the
 ```bash
 python3 tests/test_local.py
 ACADEMIC_AUDIT_ENGINE=~/.local/share/academic-audit/engine/venv/bin/python python3 tests/test_window.py
+academic-audit --self-test -        # the engine and every check without an assistant, on an invented case
 ```
