@@ -656,7 +656,7 @@ def install(run: Runner, step, tell) -> None:
         sh(_uv(run, lambda *a: None), "pip", "install", "--python", py, "-c", versions, "-e", source, "xlrd", "pyreadstat")
 
     def models():
-        """The document reader's own models, about 500 MB: fetched now, not in the middle of a first review."""
+        """The document reader's own models, about 650 MB: fetched now, not in the middle of a first review."""
         folder, over = reading_models(), threading.Event()
 
         def size():
