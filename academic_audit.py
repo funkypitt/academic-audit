@@ -15,7 +15,7 @@ import engine
 from biases import BIASES, SOURCES
 from words import LANGS, ORDER, W, described
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 Qt = QtCore.Qt
 HERE = Path(__file__).resolve().parent
 SITES = {"claude": "https://claude.com/product/claude-code", "agy": "https://antigravity.google/",

@@ -29,6 +29,12 @@ B = [
  ("unmeasured", "CKE", "either", ("Unmeasured confounding", "Facteurs de confusion non mesurés", "Nicht gemessene Störgrößen", "Factores de confusión no medidos", "Fatores de confundimento não medidos", "Неизмеренные вмешивающиеся факторы"),
   "Which obvious common causes of exposure and outcome (smoking, income, frailty, access to care, earlier infection) are missing from the adjustment? Did adjustment change the estimate a lot, a sign that more may remain?",
   "named missing confounders; E-value or sensitivity analysis", r"unmeasured|residual confound|e-value|sensitivity analys"),
+ ("poor_adjustment", "CKE", "either", ("Matching or adjustment that does not do its work", "Appariement ou ajustement qui ne fait pas son travail", "Matching oder Adjustierung ohne ausreichende Wirkung", "Emparejamiento o ajuste que no cumple su función", "Emparelhamento ou ajuste que não cumpre a sua função", "Подбор пар или поправка, не выполняющие задачу"),
+  "After matching or weighting, are the groups really alike on the strongest risk factors, and how many people were dropped? Is a key factor cut too coarsely (age in two classes), left out of the model, or defined by the treatment itself? Do the groups overlap so little that the model decides the result? Does the model give absurd effects for well-known risk factors?",
+  "balance table after matching; continuous age; overlap shown; crude and adjusted results side by side", r"propensity|match(ed|ing)|standardi[sz]ed (mean )?difference|weighting|overlap|adjusted (for|odds|hazard|risk)|covariate"),
+ ("centres", "RCKM", "either", ("Differences between hospitals or centres", "Différences entre hôpitaux ou centres", "Unterschiede zwischen Kliniken oder Zentren", "Diferencias entre hospitales o centros", "Diferenças entre hospitais ou centros", "Различия между больницами или центрами"),
+  "Did treatment depend on the place, with other care, crowding or patients that differ from one place to another? Are results given or adjusted by centre, and does one centre carry them?",
+  "stratified or adjusted by centre; results by centre", r"cent(re|er)s?\b|hospitals|multicent|site (effect|level)|random (effect|intercept)"),
  ("time_trend", "CKE", "either", ("Confounding by calendar time", "Confusion par la période", "Verzerrung durch den Zeitraum", "Confusión por el periodo", "Confundimento pelo período", "Смешение по календарному времени"),
   "Were groups treated at different periods, while care, testing, variants or background risk were changing? Is a before-after change blamed on the treatment alone?",
   "groups matched or stratified on calendar time; concurrent controls; secular trend discussed", r"calendar|secular trend|concurrent control|historical control|time[- ]trend|period effect"),
@@ -61,8 +67,11 @@ B = [
  ("dose", "RCM", "either", ("Unsuitable dose, duration or way of taking it", "Dose, durée ou prise inadaptées", "Ungeeignete Dosis, Dauer oder Einnahme", "Dosis, duración o forma de toma inadecuadas", "Dose, duração ou modo de toma inadequados", "Неподходящая доза, длительность или способ приёма"),
   "Is the dose too low or the course too short to work, or so high that toxicity may hide a benefit? Was it taken as recommended (with food, for instance)? Are drug levels known?",
   "dose justified; levels or dose-response shown; conclusion limited to this regimen", r"dos(e|age|ing)|pharmacokinetic|plasma (level|concentration)|with food|fast(ed|ing)|regimen"),
+ ("product", "RC", "either", ("What was really taken", "Ce qui a réellement été pris", "Was tatsächlich eingenommen wurde", "Lo que realmente se tomó", "O que foi realmente tomado", "Что принимали на самом деле"),
+  "Is the exact product, its maker, form and content known and checked, or could it be weak, wrong or confused with another during the study? In a study of supplements or blood levels, is taking the product told apart from a naturally high level?",
+  "batch and supplier given; content or blood levels checked; intake told apart from level", r"manufactur|supplied by|batch|purity|formulation|certificate|serum (level|concentration)|supplement"),
  ("comparator", "RCM", "either", ("Unsuitable comparator or active placebo", "Comparateur inadapté ou placebo actif", "Ungeeigneter Vergleich oder aktives Placebo", "Comparador inadecuado o placebo activo", "Comparador inadequado ou placebo ativo", "Неподходящее сравнение или активное плацебо"),
-  "Is the comparison weaker than usual care or badly dosed (the new treatment looks better), or does the placebo itself act or cause side effects (benefit or harm is hidden)? Is the placebo's content stated?",
+  "Is the comparison weaker than usual care or badly dosed (the new treatment looks better), or does the placebo itself act or cause side effects (benefit or harm is hidden)? Is the placebo's content stated? If every group received an active treatment, does 'no difference' get read as 'no effect'?",
   "comparator justified; composition of placebo given", r"placebo|usual care|standard of care|comparator|active control|adjuvant"),
  ("contamination", "RC", "under", ("Treatment taken by the control group", "Traitement pris dans le groupe témoin", "Behandlung in der Kontrollgruppe", "Tratamiento tomado por el grupo control", "Tratamento tomado pelo grupo de controlo", "Лечение в контрольной группе"),
   "Could controls obtain the treatment or a close relative of it, before or during the study? Was recent use an exclusion, and was use measured?",
@@ -80,7 +89,7 @@ B = [
   "Is the accepted loss of effect justified clinically and fixed in advance? Do poor adherence or a weak comparator make two treatments look alike?",
   "margin justified; both intention-to-treat and per-protocol shown", r"non-?inferior|equivalence (margin|trial)"),
  ("adherence", "RC", "either", ("Adherence and analysis population", "Observance et population analysée", "Therapietreue und Analysepopulation", "Adherencia y población analizada", "Adesão e população analisada", "Приверженность и анализируемая популяция"),
-  "Were people who did not take the treatment left out or regrouped? Do the intention-to-treat and per-protocol results differ, and which one carries the conclusion?",
+  "Were people who did not take the treatment left out or regrouped? Do the intention-to-treat and per-protocol results differ, and which one carries the conclusion? Were people enrolled or treated outside the protocol, and are events after stopping the treatment credited to a group?",
   "intention-to-treat first; adherence reported", r"intention[- ]to[- ]treat|per[- ]protocol|adheren|complian|as-treated"),
  ("cointervention", "RC", "either", ("Unequal other care", "Autres soins inégaux", "Ungleiche Begleitbehandlung", "Otros cuidados desiguales", "Outros cuidados desiguais", "Неравное сопутствующее лечение"),
   "Did the groups receive other treatments, visits or attention in different amounts? Could being watched change behaviour (Hawthorne)?",
@@ -95,6 +104,9 @@ B = [
  ("soft_endpoint", "RC", "either", ("Soft, surrogate or insensitive endpoint", "Critère mou, de substitution ou peu sensible", "Weicher, Surrogat- oder unempfindlicher Endpunkt", "Criterio blando, sustituto o poco sensible", "Critério subjetivo, substituto ou pouco sensível", "Мягкая, суррогатная или нечувствительная точка"),
   "Does the main outcome matter to patients, or is it a laboratory value, or a vague one such as 'all symptoms gone at day 21'? Could it miss a real effect, or show one without benefit?",
   "choice of outcome justified; clinical outcomes also given", r"surrogate|primary (outcome|endpoint|end point)|clinically (meaningful|relevant|important)|patient-(reported|important)"),
+ ("outcome_timing", "RC", "either", ("Outcome measured at the wrong or at unequal times", "Résultat mesuré au mauvais moment ou à des moments inégaux", "Endpunkt zum falschen oder zu ungleichen Zeitpunkten gemessen", "Resultado medido en mal momento o en momentos desiguales", "Resultado medido no momento errado ou em momentos desiguais", "Исход измерен не вовремя или в разное время"),
+  "Is the outcome measured when the treatment can still change it (for example viral load after the peak shows little)? Was it measured at the same moment and as often in each group?",
+  "schedule fixed and identical in both groups; time point justified", r"day (3|5|7|10|14|21|28)|time ?points?|viral load|sampl(ed|ing)|swab|schedule|baseline and"),
  ("composite", "RCM", "over", ("Composite endpoint", "Critère composite", "Kombinierter Endpunkt", "Criterio compuesto", "Critério composto", "Комбинированная конечная точка"),
   "Is a combined outcome driven by its mildest or most subjective part, while deaths do not change?",
   "each component reported", r"composite|component"),
@@ -116,10 +128,10 @@ B = [
   "absolute difference or number needed to treat in the abstract or discussion", r"absolute (risk|reduction|difference)|number needed|risk difference|per (1000|10 000|100 000)"),
  # ---- analysis and numbers
  ("power", "RCM", "under", ("Too few events: 'no significant difference' read as 'no effect'", "Trop peu d’événements : « non significatif » lu comme « sans effet »", "Zu wenige Ereignisse: „nicht signifikant“ als „keine Wirkung“ gelesen", "Pocos eventos: «no significativo» leído como «sin efecto»", "Poucos eventos: «não significativo» lido como «sem efeito»", "Мало событий: «незначимо» понято как «нет эффекта»"),
-  "Were fewer events seen than planned? Does the confidence interval still contain a useful benefit or a serious harm while the conclusion says 'no effect' or 'no difference'?",
+  "Were fewer events seen than planned? Conversely, does a striking effect rest on a handful of events, so that one or two more would undo it? Does the confidence interval still contain a useful benefit or a serious harm while the conclusion says 'no effect' or 'no difference'?",
   "interval discussed; conclusion says 'inconclusive'", r"power|sample size|confidence interval|underpowered|event rate|inconclusive"),
  ("low_risk_population", "RC", "under", ("Population at too low a risk to show an effect", "Population à trop faible risque pour montrer un effet", "Population mit zu geringem Risiko für einen Effekt", "Población con riesgo demasiado bajo para mostrar un efecto", "População com risco demasiado baixo para mostrar um efeito", "Популяция со слишком низким риском"),
-  "Were young, healthy, already immune or already recovering people enrolled, so that there was little left to improve?",
+  "Were young, healthy, already immune or already recovering people enrolled, so that there was little left to improve? For a vitamin or nutrient, were people who lacked it told apart from those who had enough?",
   "baseline risk stated; subgroup at risk analysed", r"low[- ]risk|high[- ]risk|baseline risk|event rate|comorbid"),
  ("multiplicity", "RCKE", "over", ("Many analyses, few announced", "Multiplicité des analyses", "Viele Auswertungen, wenige angekündigt", "Multiplicidad de análisis", "Multiplicidade de análises", "Множественность анализов"),
   "How many outcomes, subgroups, cut-offs, time points or models were tried? Is a subgroup or secondary result raised to the main message?",
@@ -196,6 +208,12 @@ B = [
  ("spin", "RCKESMP", "either", ("Conclusion stronger than, or unlike, the results", "Conclusion plus forte que les résultats, ou différente", "Schlussfolgerung stärker als die Ergebnisse oder abweichend", "Conclusión más fuerte que los resultados, o distinta", "Conclusão mais forte do que os resultados, ou diferente", "Вывод сильнее результатов или расходится с ними"),
   "Does the abstract or title say more than the main result allows: cause from association, 'no benefit' from an uncertain result, a secondary result in place of the main one, other populations or stages included?",
   "conclusion matches the main outcome and its uncertainty", r"in conclusion|we conclude|conclusions?|suggest|associat"),
+ ("missing_results", "RCKESM", "either", ("Results one needs are not given", "Résultats nécessaires absents", "Benötigte Ergebnisse fehlen", "Faltan resultados necesarios", "Faltam resultados necessários", "Нет необходимых результатов"),
+  "Is something missing without which the study cannot be judged: who was in each group, the number of events by group, the adjusted or the crude result, a result for everyone, severity or deaths, or a subgroup that was announced or that decides the question (such as patients treated early)?",
+  "full baseline and outcome tables by group", r"data not shown|not (reported|shown|provided|available)|supplementary (table|material)|baseline characteristics|subgroup"),
+ ("uncheckable", "RCKESMP", "either", ("Impossible to check: registration, protocol, data", "Vérification impossible : registre, protocole, données", "Nicht überprüfbar: Registrierung, Protokoll, Daten", "Imposible de comprobar: registro, protocolo, datos", "Impossível de verificar: registo, protocolo, dados", "Нельзя проверить: регистрация, протокол, данные"),
+  "Was the study registered before it began? Are the protocol, the analysis plan and the data available, on clear conditions? Does the paper say what changed since an earlier version such as a preprint? This is a limit to trust, not a sign of fault.",
+  "registration before the start; protocol and data accessible", r"data (availability|sharing|are available)|upon (reasonable )?request|repositor|NCT\d+|ISRCTN|regist(ered|ration)|protocol|preprint"),
  ("one_sided", "RCKESMP", "either", ("One-sided account of earlier work", "Présentation partiale des travaux antérieurs", "Einseitige Darstellung früherer Arbeiten", "Presentación parcial de trabajos anteriores", "Apresentação parcial de trabalhos anteriores", "Односторонний обзор прежних работ"),
   "Judging only from the text, are results that point the other way mentioned and answered, or is only agreeing work cited and disagreement dismissed by authority, by label or by the journal it appeared in?",
   "opposing evidence cited and discussed on its merits", r"in contrast|contrary to|conflicting|inconsistent with|other studies|previous stud"),
@@ -209,6 +227,7 @@ B = [
 #: Every entry of the Catalogue of Bias (83, read on 29 December 2026) and every domain of the usual appraisal tools:
 #: which entries here ask about it, or why none does. tests/test_biases.py keeps this complete.
 NOT_ASKED = "not visible in one paper"
+NOT_BIAS = "an error, looked for by the other checks"
 LITERATURE = {
  "Catalogue of Bias": {
   "adherence": "adherence healthy_user", "admission-rate": "selection", "affiliation": "interests", "allocation": "allocation",
@@ -262,6 +281,13 @@ LITERATURE = {
   "non-inferiority": "noninferiority", "non-proportional hazards, waning": "changing_effect", "unit of analysis": "units",
   "numerator-denominator mismatch": "denominator", "choice of baseline for excess mortality": "baseline_choice",
   "regression to the mean": "regression_mean", "ecological fallacy, Simpson's paradox": "ecological", "circular modelling": "assumed_effect"},
+ "Individual study pages of c19early.org (206 read on 30 December 2026)": {
+  "imbalance left by matching, factors cut coarsely, circular covariates, implausible model": "poor_adjustment",
+  "differences between hospitals": "centres", "sampling after the viral peak, unequal test times": "outcome_timing",
+  "falsified or unknown product, natural level taken for treatment": "product", "active comparators only": "comparator",
+  "groups or key results not described, early treatment not shown": "missing_results", "protocol violations, events after stopping": "adherence",
+  "no registration, protocol or data": "uncheckable", "tiny studies, either way": "power", "nutrient status unknown": "low_risk_population",
+  "tables and text that disagree": NOT_BIAS},
  "Raised by critics of Covid-19 studies": {
   "late treatment": "late_treatment", "dose, duration, taken fasting": "dose", "low-risk participants": "low_risk_population",
   "earlier users of the drug included": "contamination", "active placebo": "comparator", "vague endpoint": "soft_endpoint",
@@ -270,13 +296,54 @@ LITERATURE = {
   "stages pooled or split": "mixing", "conclusion unlike the data": "spin", "population already immune": "prior_immunity",
   "early events after the dose left out": "counting_window", "cause of death": "misclassification", "relative risk only": "absolute_risk"},
 }
+#: Where a question was suggested or sharpened by a partisan source, the independent work of method that supports it. A
+#: criticism is not kept because such a site makes it, nor dropped for that reason: it must stand without it. Every
+#: reference was looked up in Europe PMC on 30 December 2026. tests/test_biases.py refuses a question without one.
+PARTISAN = ("Individual study pages of c19early.org (206 read on 30 December 2026)", "Raised by critics of Covid-19 studies")
+INDEPENDENT = {
+ "poor_adjustment": "Austin, Multivariate Behav Res 2011, 10.1080/00273171.2011.568786; Royston et al., Stat Med 2006, 10.1002/sim.2331; Westreich and Greenland, Am J Epidemiol 2013, 10.1093/aje/kws412 (which also warns against over-reading the effects of other variables)",
+ "centres": "Localio et al., Ann Intern Med 2001, 10.7326/0003-4819-135-2-200107170-00012; Kahan, BMC Med Res Methodol 2014, 10.1186/1471-2288-14-20",
+ "outcome_timing": "Sterne et al. (RoB 2, measurement of the outcome), BMJ 2019, 10.1136/bmj.l4898; Gonçalves et al., CPT Pharmacometrics Syst Pharmacol 2020, 10.1002/psp4.12543",
+ "product": "Hoffmann et al. (TIDieR), BMJ 2014, 10.1136/bmj.g1687",
+ "comparator": "Golomb et al., Ann Intern Med 2010, 10.7326/0003-4819-153-8-201010190-00010",
+ "missing_results": "von Elm et al. (STROBE), 10.1016/j.ijsu.2014.07.013; Schulz et al. (CONSORT), PLoS Med 2010, 10.1371/journal.pmed.1000251",
+ "uncheckable": "De Angelis et al. (ICMJE), 2005, 10.1161/01.atv.0000162428.48796.22; Taichman et al. (ICMJE), 2017, 10.1056/nejme1705439",
+ "adherence": "Sterne et al. (RoB 2, deviations from intended interventions), BMJ 2019, 10.1136/bmj.l4898",
+ "contamination": "Keogh-Brown et al., Health Technol Assess 2007, 10.3310/hta11430; RoB 2, 10.1136/bmj.l4898",
+ "power": "Altman and Bland, BMJ 1995, 10.1136/bmj.311.7003.485; Walsh et al. (fragility), J Clin Epidemiol 2014, 10.1016/j.jclinepi.2013.10.019",
+ "low_risk_population": "Heaney (nutrients), Nutr Rev 2014, 10.1111/nure.12090; Altman and Bland, BMJ 1995, 10.1136/bmj.311.7003.485",
+ "late_treatment": "Aoki et al. (influenza), J Antimicrob Chemother 2003, 10.1093/jac/dkg007; Gonçalves et al., 2020, 10.1002/psp4.12543",
+ "dose": "Shah et al., N Engl J Med 2021, 10.1056/nejmp2109826",
+ "soft_endpoint": "Ciani et al., BMJ 2013, 10.1136/bmj.f457",
+ "outcome_switch": "Goldacre et al. (COMPare), Trials 2019, 10.1186/s13063-019-3173-2",
+ "publication": "Hopewell et al., Cochrane 2009, 10.1002/14651858.mr000006.pub3",
+ "study_choice": "Page et al., Cochrane 2014, 10.1002/14651858.mr000035.pub2",
+ "quality_rating": "Hartling et al., J Clin Epidemiol 2013, 10.1016/j.jclinepi.2012.07.005",
+ "mixing": "Thompson, BMJ 1994, 10.1136/bmj.309.6965.1351",
+ "spin": "Boutron et al., JAMA 2010, 10.1001/jama.2010.651",
+ "prior_immunity": "Kahn et al., Am J Epidemiol 2022, 10.1093/aje/kwac015",
+ "counting_window": "Fung et al., J Eval Clin Pract 2024, 10.1111/jep.13839; Hernán et al., J Clin Epidemiol 2016, 10.1016/j.jclinepi.2016.04.014; Suissa, Am J Epidemiol 2008, 10.1093/aje/kwm324",
+ "healthy_user": "Jackson et al. (influenza vaccine), Int J Epidemiol 2006, 10.1093/ije/dyi274",
+ "misclassification": "Lash et al., Int J Epidemiol 2014, 10.1093/ije/dyu149",
+ "absolute_risk": "Akl et al., Cochrane 2011, 10.1002/14651858.cd006776.pub2",
+}
+#: What those pages also do, and what was left out on purpose.
+LEFT_OUT = (
+ "calling a result positive because it leans the right way, although its interval includes no effect",
+ "supporting a study by its agreement with the site's own pooled analyses, which mix different outcomes and designs",
+ "taking a published interest, a sponsor or a journal as proof that a result is wrong",
+ "supposing intent, censorship or deceit",
+ "explaining results by a country's general standard of care or by the price of drugs",
+ "an uneven eye: in a word count over these pages, 75% of the 53 on clearly favourable results held no word of methodological criticism, against 35% of the 95 on results without a clear effect",
+ "single claims about named studies: none was checked, none is used",
+)
 SOURCES = (
  "Catalogue of Bias, University of Oxford: https://catalogofbias.org",
  "Sterne et al. RoB 2, BMJ 2019;366:l4898, and ROBINS-I, BMJ 2016;355:i4919",
  "QUADAS-2, ROBIS, AMSTAR 2 and PROBAST for diagnosis, reviews and prediction models",
  "Hernán and Robins. Using big data to emulate a target trial, Am J Epidemiol 2016;183:758",
  "Shahar. Effectiveness of a Covid mRNA vaccine against two early variants, Cureus 2025 (PMC12449847): healthy vaccinee and case-counting window",
- "c19early.org, discussion sections: delay, dose, confounding, interests. An advocacy site for some of the treatments it reviews",
+ "c19early.org, discussion sections and 206 pages on single studies: delay, dose, confounding, adjustment, interests. An advocacy site for some of the treatments it reviews; in those pages, harms, absolute risk and multiple testing did not come up",
  "F. Stalder, thread of 1 January 2023: a polemical list of design choices that hide a benefit",
  "docs/BIASES.md in the source code shows, entry by entry, how the list covers this literature",
 )

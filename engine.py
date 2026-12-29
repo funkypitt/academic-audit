@@ -974,7 +974,7 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
             text = json.loads(out.strip().splitlines()[-1])
         except (ValueError, IndexError):
             raise Failed("article_unreadable", out[-3000:])
-        if sum(len(p["text"]) for p in text["parts"]) < 1500:
+        if sum(len(p["text"]) for p in text["parts"]) < 250:             # a scan, or a blank
             raise Failed("article_unreadable", f"{[p.name for p in papers]}: {text['parts'][:2]}")
         (case / "paper_text.json").write_text(json.dumps(text, ensure_ascii=False), "utf-8")
 
@@ -1307,9 +1307,12 @@ Rules:
 - Be even-handed: judge by the design, not by whether you, or official bodies, like the result, the treatment or the
   authors. The same standard for a study that finds a benefit and for one that finds none. Do not use what you remember of
   the debate around it.
-- "risk" only for a concrete reason found in this paper, with what it changes; "handled" if the design or analysis
-  answers it; "unclear" if the paper does not say enough and it would matter; "no" if it does not apply. Most entries are
-  not "risk". Do not repeat one problem under several entries: keep the best fitting.
+- "risk" for a concrete reason found in this paper, with what it changes; "handled" ONLY if the design or an analysis
+  removes the problem. A limit that the authors admit, or a conclusion they restrict, is still a "risk": say "discussed"
+  under "authors". So treatment begun late, a dose that may be unsuitable or a population at low risk stays a "risk" even
+  when the authors say so; "unclear" if the paper does not say enough and it would matter; "no" if it does not apply. Take the entries
+  one by one and look for the figures that decide each: dose and duration, days from symptoms to treatment, events per
+  group, people excluded and why, adherence, use by controls, dates. Do not force a "risk" where the paper gives no reason. Do not repeat one problem under several entries: keep the best fitting.
 - "weight": "major" if it could change the conclusion, "moderate" if it could change the size of the effect, "minor".
 - "direction": "over" the effect looks larger than it is, "under" smaller, "harms" harms look rarer, "either" cannot tell.
 - "why": 2 to 4 short sentences in {lang}: what in this study creates the risk, and how it moves the result. Give the

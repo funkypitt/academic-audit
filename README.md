@@ -25,10 +25,10 @@ The report lists what ran, what had nothing to check and what failed.
 
 ## Risks of bias, apart from the rest
 
-For studies on people, a separate section asks 59 questions about bias, those that fit the design: what in this study
+For studies on people, a separate section asks 65 questions about bias, those that fit the design: what in this study
 creates the risk, which way it pushes the result, and whether the authors say so. These are not errors, let alone fraud.
 The [collection](docs/BIASES.md) covers the 83 entries of the Catalogue of Bias and the domains of RoB 2, ROBINS-I,
-QUADAS-2, ROBIS, AMSTAR 2 and PROBAST. It also uses detailed criticism from the disputes over Covid-19 treatments and vaccines,
+QUADAS-2, ROBIS, AMSTAR 2 and PROBAST. It also uses detailed criticism from the disputes over Covid-19 treatments and vaccines, 206 study pages of c19early.org included,
 some of it partisan: the methods are kept, not the verdicts, and biases that hide an effect count as much as those
 that inflate one.
 

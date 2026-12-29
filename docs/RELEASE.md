@@ -5,10 +5,10 @@ on them, each signal gets a second look, and a report says in plain words what d
 
 | Your computer | File |
 |---|---|
-| Ubuntu 24.04 or newer, Debian 13, and relatives (x86-64) | `academic-audit_0.1.3_amd64.deb` |
-| Mac with an Apple chip (M1 or newer), macOS 14 or newer | `academic-audit_0.1.3_macos_apple-silicon.dmg` |
+| Ubuntu 24.04 or newer, Debian 13, and relatives (x86-64) | `academic-audit_0.1.4_amd64.deb` |
+| Mac with an Apple chip (M1 or newer), macOS 14 or newer | `academic-audit_0.1.4_macos_apple-silicon.dmg` |
 
-**Linux:** `sudo apt install ./academic-audit_0.1.3_amd64.deb`
+**Linux:** `sudo apt install ./academic-audit_0.1.4_amd64.deb`
 
 **Mac:** open the .dmg and drag Academic Audit to Applications. The app is not signed by Apple, so the first start is
 refused: open System Settings › Privacy & Security, scroll down and click **Open Anyway**. Intel Macs are not supported.
