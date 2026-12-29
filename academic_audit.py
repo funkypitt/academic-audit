@@ -430,6 +430,7 @@ class Report(Page):
         self.view = QtWidgets.QTextBrowser()
         self.view.setOpenLinks(False)
         self.view.setSearchPaths([str(case)])
+        self.view.anchorClicked.connect(self.jump)
         split.addWidget(self.list)
         split.addWidget(self.view)
         split.setSizes([360, 700])
@@ -466,6 +467,13 @@ class Report(Page):
         it = QtWidgets.QListWidgetItem(text)
         it.setData(Qt.UserRole, what if isinstance(what, str) else self.report["items"].index(what))
         self.list.addItem(it)
+
+    def jump(self, url):
+        """A link "item:i3" of the overview opens that point."""
+        for n in range(self.list.count()):
+            what = self.list.item(n).data(Qt.UserRole)
+            if isinstance(what, int) and url.toString() == "item:" + str(self.report["items"][what].get("id")):
+                self.list.setCurrentRow(n)
 
     def show_item(self, it, _old=None):
         what = it.data(Qt.UserRole) if it else None
@@ -517,7 +525,8 @@ def esc(x):
 
 def sheet(fg=None):
     fg = fg or THEMES[theme()][1]
-    return (f"<style>body{{color:{fg}}} h1{{font-size:x-large;font-weight:500}} h2{{font-size:large;"
+    link = THEMES[theme()][2] if fg != "#000000" or theme() != "DARK" else "#1a5fb4"
+    return (f"<style>body{{color:{fg}}} a{{color:{link}}} h1{{font-size:x-large;font-weight:500}} h2{{font-size:large;"
             "font-weight:500;margin-top:18px} p,li,td{line-height:140%} td{padding:3px 14px 3px 0}</style>")
 
 
@@ -530,6 +539,10 @@ def one(i):
             out.append(f"<h2>{esc(_(key))}</h2><p>{esc(text)}</p>")
     own = "see_" + i["kind"] in W and i["source"] != "paper"
     part("seen", w.get("plain") or i.get("text", "") or (observed(i) if own else ""))
+    out += spread(i)
+    part("detail", w.get("detail", ""))
+    if w.get("own_figures"):
+        out.append(f"<p><small>{esc(_('own_figures', ', '.join(w['own_figures'])))}</small></p>")
     if i.get("picture"):
         size = QtGui.QImageReader(i["picture"]).size()
         out.append(f'<p><img src="{esc(i["picture"])}" width="{WIDE if size.width() < 0 else min(WIDE, size.width())}"></p>')
@@ -537,13 +550,18 @@ def one(i):
     part("second_look", f"{_(c['verdict'])} {c['reason']}" if c else _("not_checked_twice") if i["source"] == "tool" else "")
     part("innocent", w.get("innocent") or (_("inn_" + i["kind"]) if own else ""))
     part("to_settle", w.get("next", ""))
+    part("how", _("how_" + i["kind"]) if "how_" + i["kind"] in W and i["source"] != "paper" else "")
     out.append(f"<h2>{esc(_('evidence'))}</h2>")
     if i["source"] == "paper":
         if i.get("where"):
             out.append(f"<p>{esc(i['where'])}</p>")
         part("quote", f"“{i['quote']}”" if i.get("quote") else "")
+        for key, what in (("printed", i.get("reported")), ("recalculated", i.get("computed"))):
+            if what:
+                out.append(f"<p><b>{esc(_(key))}</b> · " + esc(", ".join(f"{k}: {v}" for k, v in what.items())
+                                                              if isinstance(what, dict) else what) + "</p>")
         if w and i.get("text"):
-            out.append(f"<p><i>{esc(i['text'])}</i></p>")
+            part("original_words", i["text"] + (f"\n{i['notes']}" if i.get("notes") else ""))
         return "".join(out)
     if w and own:
         out.append(f"<p>{esc(observed(i))}</p>")
@@ -556,12 +574,56 @@ def one(i):
         if c["rows"]:
             cells.append(("rows", ", ".join(map(str, c["rows"]))))
     out.append("<table>" + "".join(f"<tr><td>{esc(_(k))}</td><td>{esc(v)}</td></tr>" for k, v in cells) + "</table>")
+    for c in i.get("cases", []):
+        x = c.get("extract")
+        if x and x["rows"]:
+            marked = [k for k, h in enumerate(x["header"]) if h in c["columns"]]
+            out.append(f"<h2>{esc(_('the_rows'))}</h2><table border=1 cellspacing=0 cellpadding=3><tr><td></td>" + "".join(
+                f"<td><b>{esc(h)}</b></td>" for h in x["header"]) + "</tr>" + "".join(
+                f"<tr><td><small>{r[0]}</small></td>" + "".join(
+                    f"<td>{'<b>' if k in marked else ''}{esc(v)}{'</b>' if k in marked else ''}</td>" for k, v in enumerate(r[1:]))
+                + "</tr>" for r in x["rows"]) + "</table>")
     if i["source"] == "tool" and not own:
         out.append(f"<p><small>{esc(json.dumps(i['evidence'], ensure_ascii=False)[:1200])}</small></p>")
     return "".join(out)
 
 
 WIDE = 560
+
+
+def spread(i):
+    """A small bar chart of each flat distribution: what "too even" looks like."""
+    out = []
+    for n, c in enumerate(i.get("cases", [])):
+        tenths = c["numbers"].get("tenths")
+        if not tenths or not max(tenths):
+            continue
+        fg, accent = QtGui.QColor("#1e2a21"), QtGui.QColor("#4c7a5b")
+        im = QtGui.QImage(1120, 330, QtGui.QImage.Format_RGB32)
+        im.fill(Qt.white)
+        p = QtGui.QPainter(im)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        f = QtGui.QFont("Roboto")
+        f.setPixelSize(24)
+        p.setFont(f)
+        ceiling = c["numbers"]["ceiling"]
+        for k, v in enumerate(tenths):
+            h, x = int(210 * v / max(tenths)), 20 + k * 109
+            p.fillRect(x, 250 - h, 96, h, accent)
+            p.setPen(fg)
+            p.drawText(QtCore.QRect(x, 250 - h - 34, 96, 30), Qt.AlignCenter, str(v))
+            p.drawText(QtCore.QRect(x - 6, 256, 108, 30), Qt.AlignCenter, f"{ceiling * k / 10:g}–{ceiling * (k + 1) / 10:g}"
+                       if ceiling < 1000 else f"{ceiling * k / 10000:g}–{ceiling * (k + 1) / 10000:g}k")
+        p.end()
+        folder = engine.home() / "drawn"
+        folder.mkdir(parents=True, exist_ok=True)
+        to = folder / f"spread-{abs(hash((tuple(tenths), ceiling)))}.png"
+        im.save(str(to))
+        out.append(f"<p><small>{esc(_('the_spread'))} · {esc(' · '.join(x for x in c['columns'] if x != 'minus'))}</small><br>"
+                   f'<img src="{QtCore.QUrl.fromLocalFile(str(to)).toString()}" width="{WIDE}" height="{WIDE * 330 // 1120}"></p>')
+        if len(out) == 2:                              # two are enough to see it; the others say the same
+            break
+    return out
 
 
 def observed(i):
@@ -580,6 +642,8 @@ def one_bias(i):
     part("seen", i["why"], i["quote"])
     if i.get("unproven"):
         out.append(f"<p><b>{esc(_('b_unproven'))}</b></p>")
+    if i.get("detail"):
+        part("detail", i["detail"])
     part("b_direction", _("b_" + i["direction"]))
     part("b_authors", _("b_" + i["authors"]), i["authors_quote"])
     if i["next"]:
@@ -616,6 +680,12 @@ def overview(r):
         out.append(f"<p style='background:#c0392b;color:#ffffff'><b>&nbsp;{esc(_('not_reviewed'))}&nbsp;</b></p>")
     if r.get("summary"):
         out.append(f"<p>{esc(r['summary'])}</p>")
+    if r.get("grounds"):
+        titles = {i.get("id"): title_of(i) for i in r["items"]}
+        out.append(f"<h2>{esc(_('grounds'))}</h2>" + "".join(
+            f"<p><b>{esc(g['claim'])}</b><br>{esc(g['because'])}" + (f"<br><small>{esc(_('see_points'))} " + " · ".join(
+                f'<a href="item:{esc(x)}">{esc(titles[x])}</a>' for x in g["items"] if x in titles) + "</small>" if g["items"] else "")
+            + "</p>" for g in r["grounds"]))
     if not any(i["level"] < 4 for i in r["items"]) and state.get("paper_review") != "failed":
         out.append(f"<p>{esc(_('nothing_found'))}</p>")
     out.append("<p>" + "<br>".join(f"{esc(_('level%d' % n))}: {c}" for n in (1, 2, 3, 4)

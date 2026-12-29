@@ -91,6 +91,18 @@ for code in (os.environ.get("LANGS_ONLY") or ",".join(a.LANGS)).split(","):
     assert states["raw_data"] == "done" and states["panels"] == "nothing_to_check" and "failed" not in states.values(), states
     page.list.setCurrentRow(2)
     shot(win, "10-report")
+    text = page.view.toPlainText()                      # the evidence itself, and how the check works
+    assert "Mouse 2" in text and a.W["how_copied_block"][a.ORDER.index(code)][:60] in text and a._("the_rows") in text
+    first = page.report["items"][0]
+    first["words"] = {"title": "T", "plain": "p", "detail": "long reasoning 4711", "own_figures": ["4711"]}
+    page.report["grounds"] = [{"claim": "c", "because": "b", "items": [first["id"]]}]
+    win.show_report(page.case, page.report)
+    page = win.centralWidget()
+    assert a._("grounds") in page.view.toPlainText()
+    page.jump(a.QtCore.QUrl("item:" + first["id"]))
+    assert "long reasoning 4711" in page.view.toPlainText()
+    first.pop("words")
+    page.report.pop("grounds")
     demo = {**page.report, "biases": {"clinical": True, "designs": ["C"], "question": "?", "items": [
         {"id": b["id"], "verdict": v, "weight": w, "direction": d, "authors": t, "why": "why", "quote": "quote",
          "authors_quote": "", "next": "next", "unproven": True, "passages": []}

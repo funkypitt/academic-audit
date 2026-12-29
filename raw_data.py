@@ -146,7 +146,8 @@ def flat_with_hard_stop(t: Table) -> list[dict]:
         if p > .05:
             out.append(_finding("flat_with_hard_stop", t, list(name), {
                 "n": len(v), "min": float(v.min()), "max": float(top), "ceiling": float(ceiling),
-                "ks_p": round(float(p), 3)},
+                "ks_p": round(float(p), 3),
+                "tenths": [int(x) for x in np.histogram(v, bins=10, range=(0, ceiling))[0]]},
                 ["the column is a random draw by design", "values were rescaled to ranks or percentiles"]))
     return out
 
@@ -277,6 +278,22 @@ def copied_blocks(t: Table, length: int = 5) -> list[dict]:
 CHECKS = (flat_with_hard_stop, rounding_vanishes, mixed_fonts, identifiers, copied_blocks)
 
 
+def shown(f: dict, t: Table) -> dict:
+    """Adds the cells a finding speaks of, so that the reader sees them without opening the file."""
+    rows = [r - t.first_row for r in f["rows"]]
+    if f["kind"] == "copied_block":
+        n = min(f["numbers"]["rows_in_block"], 5)
+        rows = [r + k for r in rows for k in range(n)]
+    if not rows:
+        return f
+    named = [t.header.index(c) for c in f["columns"] if c in t.header]
+    cols = (named + [c for c in range(len(t.header)) if c not in named])[:8]
+    f["extract"] = {"header": [t.header[c] for c in cols],
+                    "rows": [[r + t.first_row] + ["" if c >= len(t.rows[r]) or _empty(t.rows[r][c]) else str(t.rows[r][c])[:24]
+                                                  for c in cols] for r in rows[:14] if 0 <= r < len(t.rows)]}
+    return f
+
+
 def check(path) -> dict:
     """{'file', 'state': read|unreadable, 'tables', 'findings'}: never silent."""
     try:
@@ -288,7 +305,7 @@ def check(path) -> dict:
             "tables": [{"sheet": t.sheet, "rows": len(t.rows), "columns": len(t.header)} for t in tables],
             "samples": [{"sheet": t.sheet, "header": t.header[:40], "first_rows": [r[:40] for r in t.rows[:8]]}
                         for t in tables[:6]],
-            "findings": [f for t in tables for c in CHECKS for f in c(t)]}
+            "findings": [shown(f, t) for t in tables for c in CHECKS for f in c(t)]}
 
 
 def convert(path, folder) -> list[str]:
