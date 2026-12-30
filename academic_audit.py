@@ -570,6 +570,10 @@ def one(i):
                                                               if isinstance(what, dict) else what) + "</p>")
         if w and i.get("text"):
             part("original_words", i["text"] + (f"\n{i['notes']}" if i.get("notes") else ""))
+        if i.get("also"):
+            out.append(f"<h2>{esc(_('also'))}</h2>" + "".join(
+                f"<p><b>{esc(title_of(x))}</b><br>{esc(x.get('text') or observed(x))}"
+                + (f"<br><small>{esc(x['where'])}</small>" if x.get("where") else "") + "</p>" for x in i["also"]))
         return "".join(out)
     if w and own:
         out.append(f"<p>{esc(observed(i))}</p>")

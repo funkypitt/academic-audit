@@ -171,6 +171,7 @@ W = {
 "see_points": ("See:", "Voir :", "Siehe:", "Ver:", "Ver:", "См.:"),
 "detail": ("In detail", "En détail", "Im Einzelnen", "En detalle", "Em pormenor", "Подробно"),
 "how": ("How this check works", "Comment fonctionne ce contrôle", "Wie diese Prüfung funktioniert", "Cómo funciona este control", "Como funciona este controlo", "Как работает эта проверка"),
+"also": ("The same point, seen by another check", "Le même point, vu par un autre contrôle", "Derselbe Punkt, von einer anderen Prüfung gesehen", "El mismo punto, visto por otra comprobación", "O mesmo ponto, visto por outra verificação", "То же самое, замеченное другой проверкой"),
 "the_rows": ("The rows themselves", "Les lignes elles-mêmes", "Die Zeilen selbst", "Las propias filas", "As próprias linhas", "Сами строки"),
 "the_spread": ("Number of values in each tenth of the range", "Nombre de valeurs dans chaque dixième de l’étendue", "Anzahl der Werte je Zehntel des Bereichs", "Número de valores en cada décima parte del rango", "Número de valores em cada décimo da amplitude", "Число значений в каждой десятой части диапазона"),
 "printed": ("Printed in the paper", "Imprimé dans l’article", "In der Arbeit gedruckt", "Impreso en el artículo", "Impresso no artigo", "Напечатано в статье"),
