@@ -655,6 +655,7 @@ def outdated() -> bool:
     return bool(done) and any(stamp(s) not in done for s in INSTALL_STEPS)
 
 
+STALLED = 120            # seconds without a byte before a download is taken up again another way
 INSTALL_STEPS = ("step_python", "step_toolkit", "step_reading", "step_checks", "step_tools", "step_models", "step_verify")
 
 
@@ -723,17 +724,30 @@ def install(run: Runner, step, tell) -> None:
         """The document reader's own models, about 650 MB: fetched now, not in the middle of a first review."""
         folder, over = reading_models(), threading.Event()
 
-        def size():
+        def watch():
+            """Shows what has arrived, and cuts a download that has brought nothing for STALLED seconds."""
+            last, since = -1, time.monotonic()
             while not over.wait(2):
                 try:
-                    tell(f"{sum(f.stat().st_size for f in folder.rglob('*') if f.is_file()) // 1000000} MB")
+                    now = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file() and "logs" not in f.parts)
+                    waiting = any(folder.rglob("*.incomplete"))
                 except OSError:
-                    pass
-        threading.Thread(target=size, daemon=True).start()
+                    continue
+                tell(f"{now // 1000000} MB")
+                if now != last or not waiting:         # without a file on its way, the machine is reading: let it
+                    last, since = now, time.monotonic()
+                elif time.monotonic() - since > STALLED:
+                    since = time.monotonic()
+                    try:
+                        os.killpg(run.proc.pid, signal.SIGKILL) if os.name == "posix" else run.proc.kill()
+                    except (OSError, AttributeError):
+                        pass
+        threading.Thread(target=watch, daemon=True).start()
         try:
-            for _ in range(3):                         # a cut connection takes up where it stopped
+            for turn in range(4):                      # a cut connection takes up where it stopped
+                plain = {"HF_HUB_DISABLE_XET": "1"} if turn else {}        # the quick way can stall: then the plain one
                 code, out = run.run([py, HERE / "adapters/read_pdf.py", HERE / "tests/sample.pdf"],
-                                    env={**env, "HF_HOME": str(folder)}, timeout=2400)
+                                    env={**env, "HF_HOME": str(folder), **plain}, timeout=2400)
                 if not code and "thirty volunteers" in out.lower():
                     return
         finally:
