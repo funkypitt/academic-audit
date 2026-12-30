@@ -13,7 +13,7 @@ English, French, German, Spanish, Portuguese, Russian.
 
 | | With |
 |---|---|
-| Data files, every row (xls, xlsx, csv, tsv, sav, dta): values spread too evenly, vanishing round numbers, copied blocks, rows out of order, mixed fonts | our own checks, `raw_data.py` |
+| Data files, every row (xls, xlsx, csv, tsv, sav, dta): values spread too evenly, vanishing round numbers, copied blocks, rows that come back shuffled (in one table, between sheets or files), rows out of order, mixed fonts | our own checks, `raw_data.py` |
 | Panels that look alike inside the figures, also mirrored, turned or stretched | our own comparison, `adapters/panels.py` |
 | Identical pictures and copied areas | [Metascience Observatory image analysis](https://github.com/The-Metascience-Observatory/metascience-observatory-image-analysis) |
 | Spreadsheets, figures and statistics | [Audit Science](https://github.com/marcusbuffett/science-audit) |

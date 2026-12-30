@@ -15,7 +15,7 @@ import engine
 from biases import BIASES, SOURCES
 from words import LANGS, ORDER, W, described
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 Qt = QtCore.Qt
 HERE = Path(__file__).resolve().parent
 SITES = {"claude": "https://claude.com/product/claude-code", "agy": "https://antigravity.google/",
@@ -592,7 +592,7 @@ def one(i):
             marked = [k for k, h in enumerate(x["header"]) if h in c["columns"]]
             out.append(f"<h2>{esc(_('the_rows'))}</h2><table border=1 cellspacing=0 cellpadding=3><tr><td></td>" + "".join(
                 f"<td><b>{esc(h)}</b></td>" for h in x["header"]) + "</tr>" + "".join(
-                f"<tr><td><small>{r[0]}</small></td>" + "".join(
+                f"<tr><td><small>{esc(r[0])}</small></td>" + "".join(
                     f"<td>{'<b>' if k in marked else ''}{esc(v)}{'</b>' if k in marked else ''}</td>" for k, v in enumerate(r[1:]))
                 + "</tr>" for r in x["rows"]) + "</table>")
     if i["source"] == "tool" and not own:

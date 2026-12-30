@@ -275,11 +275,229 @@ def copied_blocks(t: Table, length: int = 5) -> list[dict]:
                      [a + t.first_row, b + t.first_row])]
 
 
-CHECKS = (flat_with_hard_stop, rounding_vanishes, mixed_fonts, identifiers, copied_blocks)
+# ---- the same values in another order: inside a table, between sheets, between files ---------------------------
+
+def _measured(t: Table) -> dict[int, np.ndarray]:
+    """Columns precise enough for two equal values to mean something: name-like and counter-like ones are left out."""
+    out = {}
+    for c, v in t.numeric.items():
+        x = v[np.isfinite(v)]
+        if len(np.unique(x)) >= 15 and not LABEL.search(t.header[c]) and not ID.search(t.header[c]) and not _is_index(x):
+            out[c] = v
+    return out
+
+
+def _by_chance(a: np.ndarray, b: np.ndarray) -> float:
+    """Share of a's values that b would hold anyway: from how finely both are written, and from how often b holds the
+    neighbours of a's values, one to five steps away."""
+    both = np.concatenate([a, b])
+    for places in range(7):
+        if np.allclose(both, np.round(both, places), rtol=0, atol=10. ** -(places + 3)):
+            break
+    steps = np.diff(np.unique(np.round(both, places)))
+    step = steps.min() if len(steps) else 1
+    lo, hi = np.percentile(both, [5, 95])
+    even = 1 - np.exp(-len(b) / max((hi - lo) / .9 / step, 1))
+    near = np.round(b / step)
+    beside = np.mean([np.isin(np.round(a / step) + k, near).mean() for k in range(-5, 6) if k])
+    return float(max(even, beside))
+
+
+def _follows(x: np.ndarray, y: np.ndarray) -> bool:
+    """One column worked out from the other (a logarithm, another unit): together they say no more than one."""
+    ok = np.isfinite(x) & np.isfinite(y)
+    rho = stats.spearmanr(x[ok], y[ok]).statistic if ok.sum() >= 5 else np.nan
+    return not np.isfinite(rho) or abs(rho) > .99
+
+
+def _separate(m: np.ndarray) -> int:
+    """How many columns cannot be worked out from the others: a body mass index adds nothing to a height and a weight."""
+    m = m[np.isfinite(m).all(axis=1)]
+    kept = []
+    for c in range(m.shape[1]):
+        new = not any(_follows(m[:, k], m[:, c]) for k in kept)
+        for x in (m, np.log(m) if m.size and (m > 0).all() else None):
+            if new and kept and x is not None and len(x) > 3 * len(kept) + 3 and np.ptp(x[:, c]) > 0:
+                base = np.column_stack([np.ones(len(x)), x[:, kept]])
+                left = x[:, c] - base @ np.linalg.lstsq(base, x[:, c], rcond=None)[0]
+                new = left.var() > .002 * x[:, c].var()
+        if new:
+            kept.append(c)
+    return len(kept)
+
+
+def _mixed(i: np.ndarray, j: np.ndarray) -> bool:
+    """Do the places i and j of the same things follow another order? A cut, a merge, a reversal or a swap do not count."""
+    if len(i) < 5:
+        return False
+    rho = stats.spearmanr(i, j).statistic
+    return bool(np.isfinite(rho) and abs(rho) < .5)
+
+
+def _once(v: np.ndarray) -> dict[float, int]:
+    """Where each value stands that occurs a single time."""
+    u, at, n = np.unique(v, return_index=True, return_counts=True)
+    return {float(x): int(k) for x, k, m in zip(u, at, n) if m == 1 and np.isfinite(x)}
+
+
+def _sorted(v: np.ndarray) -> bool:
+    x = v[np.isfinite(v)]
+    d = np.diff(x)
+    return bool((d >= 0).mean() > .98 or (d <= 0).mean() > .98)
+
+
+def _candidates(cols: list) -> dict[tuple[int, int], int]:
+    """Pairs of columns with at least 5 values in common, without comparing each with all the others."""
+    kept = [np.unique(v[np.isfinite(v)]) for _, _, v in cols]
+    values, owner = np.concatenate(kept), np.repeat(np.arange(len(kept)), [len(k) for k in kept])
+    if len(values) > 600000:                          # very large files: the same tenth, or hundredth, of the values everywhere
+        part = np.abs(np.frombuffer(np.round(values, 9).tobytes(), np.uint64) * np.uint64(11400714819323198485) >> np.uint64(40))
+        keep = part % (len(values) // 300000) == 0
+        values, owner = values[keep], owner[keep]
+    order = np.argsort(values, kind="stable")
+    values, owner = values[order], owner[order]
+    count = Counter()
+    for g in np.split(owner, np.flatnonzero(np.diff(values)) + 1):
+        if 2 <= len(g) <= 40:
+            count.update((int(a), int(b)) for n, a in enumerate(g) for b in g[n + 1:])
+    return {k: n for k, n in count.items() if n >= 5}
+
+
+def _twins(t: Table, u: Table, pairs: list[tuple[int, int]]):
+    """(rows of t, rows of u, columns that agree): the same rows again, although some of their columns may differ.
+
+    Two columns at a time, against what chance gives: rows agreeing in both, when agreeing in one says nothing of the other."""
+    best, own = None, t is u
+    pairs = pairs[:12]
+    sizes = len(t.rows) * (len(t.rows) - 1) / 2 if own else len(t.rows) * len(u.rows)
+    least = max(5, .05 * min(len(t.rows), len(u.rows)))
+
+    def meet(a, b):
+        x, y = _where(np.column_stack([t.numeric[c] for c in a])), None if own else _where(np.column_stack([u.numeric[c] for c in b]))
+        if own:
+            return sum(len(g) * (len(g) - 1) / 2 for g in x.values()), [g for g in x.values() if len(g) == 2]
+        both = x.keys() & y.keys()
+        return sum(len(x[k]) * len(y[k]) for k in both), [(x[k][0], y[k][0]) for k in both if len(x[k]) == len(y[k]) == 1]
+    alone = [meet([a], [b])[0] for a, b in pairs]
+    for k, p in enumerate(pairs):
+        for m in range(k):
+            q = pairs[m]
+            if min(alone[k], alone[m]) < least or _follows(t.numeric[p[0]], t.numeric[q[0]]):
+                continue
+            _, twins = meet([p[0], q[0]], [p[1], q[1]])
+            n = len(twins)
+            # rows that agree in one column alone: few of them, and two columns are enough; else a third must agree
+            sharp = max(alone[k], alone[m]) <= 1.5 * n
+            if n >= least and (sharp or len(pairs) > 2) and n >= 10 * max(alone[k] - n, 0) * max(alone[m] - n, 0) / sizes and (not best or n > len(best)):
+                best, two = twins, sharp
+    if not best and len(pairs) >= 4 and _separate(np.column_stack([t.numeric[a] for a, _ in pairs])) >= 4:
+        # coarse measures: rows equal in everything, while next to none are equal in everything but one
+        total, twins = meet([a for a, _ in pairs], [b for _, b in pairs])
+        if len(twins) >= least:
+            almost = sum(meet([a for a, _ in pairs if a != x], [b for a, b in pairs if a != x])[0] - total for x, _ in pairs)
+            if almost <= .2 * len(twins):
+                best, two = twins, True
+    if not best:
+        return np.array([], int), np.array([], int), []
+    i, j = np.array(sorted(best)).T
+    same = [p for p in pairs if np.mean(t.numeric[p[0]][i] == u.numeric[p[1]][j]) > .8]
+    if not two and _separate(np.column_stack([t.numeric[a] for a, _ in same])) < 3:
+        return np.array([], int), np.array([], int), []
+    return i, j, same
+
+
+def _where(m: np.ndarray) -> dict[bytes, list[int]]:
+    out = defaultdict(list)
+    for i in np.flatnonzero(np.isfinite(m).all(axis=1)):
+        out[(m[i] + 0.).tobytes()].append(int(i))
+    return out
+
+
+def _same_person(t: Table, u: Table, i, j) -> bool:
+    """A participant number, or any label of its own to each row, says openly that the rows are the same ones."""
+    def names(x, rows):
+        for c in range(min(len(x.header), 60)):
+            v = [str(x.rows[r][c]).strip() if c < len(x.rows[r]) and not _empty(x.rows[r][c]) else "" for r in rows]
+            if len(set(v)) > .8 * len(v) and "" not in v and (
+                    c not in x.numeric or ID.search(x.header[c]) or _is_index(x.numeric[c])):
+                yield v
+    there = list(names(u, j))
+    return any(np.mean([p == q for p, q in zip(v, w)]) > .5 for v in names(t, i) for w in there)
+
+
+def _name(t: Table, *cs) -> str:
+    return " · ".join(x for x in (t.file, t.sheet, *(t.header[c] for c in cs)) if x)
+
+
+def _moved(kind, t, u, pairs, i, j, of) -> dict:
+    """The finding, with a few of its rows side by side."""
+    f = _finding(kind, t, list(dict.fromkeys([t.header[a] for a, _ in pairs] + [u.header[b] for _, b in pairs]))[:12],
+                 {"shared": len(i), "of": int(of), "first": _name(t, *([pairs[0][0]] if kind == "shuffled_values" else [])),
+                  "second": _name(u, *([pairs[0][1]] if kind == "shuffled_values" else []))},
+                 ["the same measurements were sorted or drawn again on purpose", "both tables describe the same people"])
+    f["files"] = list(dict.fromkeys([t.file, u.file]))
+    rows = []
+    for a, b in list(zip(i, j))[:5]:
+        for n, (x, r) in enumerate(((t, a), (u, b))):
+            rows.append([f"{'AB'[n]} {r + x.first_row}"] + [str(x.rows[r][p[n]])[:24] for p in pairs[:7]])
+    f["extract"] = {"header": [t.header[a] if t.header[a] == u.header[b] else f"{t.header[a]} / {u.header[b]}" for a, b in pairs[:7]],
+                    "rows": rows}
+    return f
+
+
+def shuffled_rows(t: Table) -> list[dict]:
+    """Rows of one table that come back further down, not next to each other and not as a block."""
+    cols = list(_measured(t))
+    if len(cols) < 2 or copied_blocks(t):
+        return []
+    i, j, same = _twins(t, t, [(c, c) for c in cols])
+    if len(i) < 5 or not _mixed(i, j) or _same_person(t, t, i, j):
+        return []
+    return [_moved("shuffled_rows", t, t, same, i, j, len(t.rows))]
+
+
+def shuffled_between(tables: list[Table]) -> list[dict]:
+    """One column that holds another's values, or one table that holds another's rows, in a different order."""
+    cols = [(n, c, v) for n, t in enumerate(tables) for c, v in _measured(t).items()]
+    if len(cols) < 2:
+        return []
+    near = defaultdict(list)
+    for (a, b), n in _candidates(cols).items():
+        near[cols[a][0], cols[b][0]].append((n, a, b))
+    out = []
+    for (n, m), found in sorted(near.items()):
+        t, u, pairs, alone = tables[n], tables[m], [], []
+        same_name = lambda x: t.header[cols[x[1]][1]] == u.header[cols[x[2]][1]]
+        for _, a, b in sorted(found, key=lambda x: (not same_name(x), -x[0])):
+            x, y = cols[a][2], cols[b][2]
+            p, q = np.unique(x[np.isfinite(x)]), np.unique(y[np.isfinite(y)])
+            common, chance = len(np.intersect1d(p, q)), max(_by_chance(p, q), _by_chance(q, p))
+            if n != m and (chance < .5 or same_name((0, a, b))) and cols[a][1] not in [z[0] for z in pairs] and cols[b][1] not in [z[1] for z in pairs]:
+                pairs.append((cols[a][1], cols[b][1]))
+            if chance < .1 and common >= max(15, .8 * min(len(p), len(q))) and not _sorted(x) and not _sorted(y):
+                at, to = _once(x), _once(y)
+                both = sorted((at[k], to[k]) for k in at.keys() & to.keys())
+                if len(both) >= 10:
+                    i, j = np.array(both).T
+                    if _mixed(i, j) and not (n != m and _same_person(t, u, i, j)):
+                        alone.append(_moved("shuffled_values", t, u, [(cols[a][1], cols[b][1])], i, j, min(len(p), len(q))))
+        if len(pairs) >= 2:
+            i, j, same = _twins(t, u, pairs)
+            if len(i) >= 5:                            # the rows themselves are the same: say that, not column by column
+                if _mixed(i, j) and not _same_person(t, u, i, j):
+                    out.append(_moved("shuffled_rows", t, u, same, i, j, min(len(t.rows), len(u.rows))))
+                continue
+        out += alone[:3]
+    return out
+
+
+CHECKS = (flat_with_hard_stop, rounding_vanishes, mixed_fonts, identifiers, copied_blocks, shuffled_rows)
 
 
 def shown(f: dict, t: Table) -> dict:
     """Adds the cells a finding speaks of, so that the reader sees them without opening the file."""
+    if "extract" in f:
+        return f
     rows = [r - t.first_row for r in f["rows"]]
     if f["kind"] == "copied_block":
         n = min(f["numbers"]["rows_in_block"], 5)
@@ -294,13 +512,15 @@ def shown(f: dict, t: Table) -> dict:
     return f
 
 
-def check(path) -> dict:
+def check(path, keep: list | None = None) -> dict:
     """{'file', 'state': read|unreadable, 'tables', 'findings'}: never silent."""
     try:
         tables = read(path)
     except Exception as e:                  # the file list must say so, whatever the cause
         return {"file": Path(path).name, "state": "unreadable", "why": f"{type(e).__name__}: {e}"[:200],
                 "tables": [], "findings": []}
+    if keep is not None:
+        keep += tables
     return {"file": Path(path).name, "state": "read",
             "tables": [{"sheet": t.sheet, "rows": len(t.rows), "columns": len(t.header)} for t in tables],
             "samples": [{"sheet": t.sheet, "header": t.header[:40], "first_rows": [r[:40] for r in t.rows[:8]]}
@@ -322,14 +542,16 @@ def convert(path, folder) -> list[str]:
 
 
 if __name__ == "__main__":
-    # raw_data.py [--convert FOLDER] FILE...  -> one JSON object per line, one line per file
+    # raw_data.py [--convert FOLDER] FILE...  -> one JSON object per line, one line per file, then what files share
     import warnings
     warnings.filterwarnings("ignore")
     args, into = sys.argv[1:], None
     if args[:1] == ["--convert"]:
         into, args = args[1], args[2:]
+    every = []
     for p in args:
-        result = check(p)
+        result = check(p, every)
         if into and result["state"] == "read" and Path(p).suffix.lower() in (".xls", ".sav", ".dta"):
             result["converted"] = convert(p, into)
         print(json.dumps(result, ensure_ascii=False, default=str), flush=True)
+    print(json.dumps({"between": shuffled_between(every)}, ensure_ascii=False, default=str), flush=True)
