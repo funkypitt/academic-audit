@@ -856,6 +856,8 @@ def which_paper(files: list[dict], run: Runner) -> dict:
             pass
     def good(f):
         return looks_like_article(f)[:2] == (True, True)
+    if mine[0].get("sure"):                                    # fetched by its DOI: no guess to make
+        return {"title": title, "doubt": ""}
     same = {Path(f["name"]).stem for f in mine}
     others = [f for f in files if f["role"] == "supplement" and Path(f["name"]).stem not in same and good(f)
               and looks_like_article(f)[3] >= 2]
@@ -949,6 +951,10 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
     originals = case / "files"
     report = {"version": 1, "date": time.strftime("%Y-%m-%d %H:%M"), "assistant": who, "files": [], "items": [],
               "summary": "", "unchecked": []}
+    got = next((f["fetched"] for f in files if f.get("fetched")), None)
+    if got:
+        report["source"] = got
+        cover(report, "fetched", "partly" if got["missing"] or not got["listed"] else "done", "; ".join(got["missing"]))
     work = case / "review"
     deposit = work / "paper_data_artifacts" / "files"
     deposit.mkdir(parents=True)

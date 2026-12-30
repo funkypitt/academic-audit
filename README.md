@@ -23,6 +23,13 @@ English, French, German, Spanish, Portuguese, Russian.
 
 The report lists what ran, what had nothing to check and what failed.
 
+## From a DOI
+
+Instead of dropping files, paste a DOI, a link or a PubMed number. The app looks in PubMed Central's open archive, on the
+publisher's page, among the legal copies known to OpenAlex, and in the deposits the paper names (Zenodo, OSF, Figshare). It
+lists what was found, refused or missing before anything starts, says when a paper has been retracted, and the report repeats
+what could not be examined. It never goes around a paywall: what is closed, you download with your own access and drop in.
+
 ## Risks of bias, apart from the rest
 
 For studies on people, a separate section asks 65 questions about bias, those that fit the design: what in this study

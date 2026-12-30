@@ -56,6 +56,29 @@ for code in (os.environ.get("LANGS_ONLY") or ",".join(a.LANGS)).split(","):
         shot(win, f"{n + 1}-{name}")
     win.go_home()
     shot(win, "7-home")
+    drop, line = win.centralWidget().findChild(a.Drop), win.centralWidget().doi
+    assert line.width() > 400 and drop.geometry().bottom() < line.geometry().top(), (drop.geometry(), line.geometry())
+    home = win.centralWidget()
+    home.doi.setText("nothing here")
+    home.find()
+    assert home.warn.isVisible() and home.warn.text() == a._("doi_unclear")
+    a.fetch.fetch = lambda text, to, run, tell: a.fetch.Paper(
+        doi="10.1/x", title="A title that is long enough to be put on two lines, as most are in medicine and biology", journal="J", year="2020",
+        retracted=True, page="https://doi.org/10.1/x", listed=False, files=[
+            {"name": "x.pdf", "kind": "article", "state": "refused", "path": "", "from": "", "note": ""},
+            {"name": "s1.csv", "kind": "supplement", "state": "found", "path": str(sample), "from": "PubMed Central", "note": ""},
+            {"name": "s2.xlsx", "kind": "supplement", "state": "missing", "path": "", "from": "", "note": "preprint"}])
+    home.doi.setText("10.1000/x")
+    home.find()
+    settle(lambda: isinstance(win.centralWidget(), a.Fetched), 5)
+    shot(win, "7b-fetched")
+    assert win.centralWidget().missing == ["x.pdf", "s2.xlsx"]
+    win.centralWidget().take([str(paper)])                # the person brings the paper: it is no longer missing
+    page = win.centralWidget()
+    assert page.missing == ["s2.xlsx"] and [f["role"] for f in page.files] == ["data", "article"], page.files
+    shot(win, "7c-completed")
+    page.forward()
+    assert isinstance(win.centralWidget(), a.Files) and win.centralWidget().files[0]["fetched"]["missing"] == ["s2.xlsx"]
     win.take_files([str(p) for p in (paper, supp, sample, odd)])
     roles = {f["name"]: f["role"] for f in win.centralWidget().files}
     assert roles == {paper.name: "article", supp.name: "supplement", "sample.csv": "data", odd.name: "unread"}, roles

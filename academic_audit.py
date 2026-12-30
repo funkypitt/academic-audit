@@ -12,10 +12,11 @@ from PyQt5 import QtCore, QtGui, QtPrintSupport, QtWidgets
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engine
+import fetch
 from biases import BIASES, SOURCES
 from words import LANGS, ORDER, W, described
 
-VERSION = "0.1.8"
+VERSION = "0.1.9"
 Qt = QtCore.Qt
 HERE = Path(__file__).resolve().parent
 SITES = {"claude": "https://claude.com/product/claude-code", "agy": "https://antigravity.google/",
@@ -138,7 +139,7 @@ class Drop(QtWidgets.QFrame):
         super().__init__()
         self.setObjectName("drop")
         self.setAcceptDrops(True)
-        self.setMinimumHeight(230)
+        self.setMinimumHeight(175)
         v = QtWidgets.QVBoxLayout(self)
         v.addStretch(1)
         for text, name in ((_("drop"), "big"), (_("drop_more"), "dim")):
@@ -166,7 +167,7 @@ class Drop(QtWidgets.QFrame):
 
 
 class Home(Page):
-    def __init__(self, win):
+    def __init__(self, win, pasted="", trouble=""):
         super().__init__(win)
         head = QtWidgets.QVBoxLayout()
         head.setSpacing(2)
@@ -179,6 +180,20 @@ class Home(Page):
         drop = Drop()
         drop.dropped.connect(win.take_files)
         self.col.addWidget(drop)
+        self.col.addWidget(label(_("by_doi"), "head"))
+        self.doi = QtWidgets.QLineEdit(pasted)
+        self.doi.setPlaceholderText("10.1371/journal.pone.0278282")
+        self.doi.setAccessibleName(_("by_doi"))
+        self.doi.returnPressed.connect(self.find)
+        self.doi.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+        line = QtWidgets.QHBoxLayout()
+        line.addWidget(self.doi, 1)
+        line.addWidget(button(_("find_paper"), self.find))
+        self.col.addLayout(line)
+        self.warn = label(trouble, "warn")
+        self.warn.setVisible(bool(trouble))
+        self.col.addWidget(self.warn)
+        self.col.addWidget(label(_("by_doi_help"), "dim"))
         self.col.addWidget(label(_("recent"), "head"))
         self.list = QtWidgets.QListWidget()
         self.list.setAccessibleName(_("recent"))
@@ -189,10 +204,18 @@ class Home(Page):
         self.list.itemActivated.connect(self.open)
         self.list.itemClicked.connect(self.open)
         if self.list.count():
+            self.list.setMinimumHeight(70)
             self.col.addWidget(self.list, 1)
         else:
             self.col.addWidget(label(_("none_yet"), "dim"))
             self.col.addStretch(1)
+
+    def find(self):
+        text = self.doi.text().strip()
+        if not fetch.understand(text):
+            self.warn.setText(_("doi_unclear"))
+            return self.warn.show()
+        self.win.show_page(Fetch(self.win, text))
 
     def open(self, it):
         case = Path(it.data(Qt.UserRole))
@@ -346,6 +369,116 @@ class Steps(QtWidgets.QWidget):
     def all_done(self):
         for k, w in self.rows.items():
             w.setText("✓  " + _(k))
+
+
+class Fetch(Page):
+    """Looks for the paper and its supplements, step by step."""
+
+    def __init__(self, win, text):
+        super().__init__(win, _("fetching"))
+        self.text = text
+        self.col.addWidget(label(text, "dim"))
+        self.steps = Steps(["get_who", "get_archive", "get_publisher", "get_copies", "get_deposits"])
+        self.col.addWidget(self.steps)
+        bar = QtWidgets.QProgressBar()
+        bar.setRange(0, 0)
+        bar.setTextVisible(False)
+        self.col.addWidget(bar)
+        self.col.addStretch(1)
+        self.col.addLayout(row(None, button(_("stop"), self.stop)))
+        to = engine.home() / "fetched" / str(int(time.time() * 1000))
+        self.work = win.work(lambda w: fetch.fetch(text, to, w.runner, lambda k: w.said.emit("step", k)))
+        self.work.said.connect(lambda kind, key: self.steps.at(key))
+        self.work.ended.connect(self.end)
+        self.work.start()
+
+    def stop(self):
+        self.work.stop()
+
+    def end(self, paper, error):
+        if paper is not None:
+            self.win.show_page(Fetched(self.win, paper))
+        elif isinstance(error, engine.Stopped):
+            self.win.show_page(Home(self.win, self.text))
+        elif getattr(error, "key", "") in W:
+            self.win.show_page(Home(self.win, self.text, _(error.key)))
+        else:
+            self.win.show_page(Trouble(self.win, error, self.work.runner))
+
+
+class Fetched(Page):
+    """What was obtained and what was not; nothing starts before the person has seen it."""
+
+    def __init__(self, win, paper, more=()):
+        super().__init__(win, _("got"))
+        self.paper, self.more = paper, list(more)
+        self.col.addWidget(label(paper["title"], "head"))
+        self.col.addWidget(label(" · ".join(x for x in (paper["journal"], paper["year"], paper["doi"]) if x), "dim"))
+        if paper["retracted"]:
+            self.col.addWidget(label(_("retracted"), "warn"))
+        area, inner = QtWidgets.QScrollArea(), QtWidgets.QWidget()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QtWidgets.QFrame.NoFrame)
+        v = QtWidgets.QVBoxLayout(inner)
+        v.setContentsMargins(0, 0, 0, 0)
+        self.missing = fetch.still_missing(paper, self.more)
+        for f in paper["files"]:
+            given = f["state"] != "found" and f["name"] not in self.missing
+            v.addWidget(self.line(f["name"], _("added") if given else _("got_" + f["state"]), f["state"] == "found" or given,
+                                  " · ".join(x for x in (_(f["kind"]), f["from"], _("note_" + f["note"]) if f["note"] else "") if x)))
+        for f in self.more:
+            v.addWidget(self.line(f["name"], _("added"), True, ""))
+        v.addStretch(1)
+        area.setWidget(inner)
+        self.col.addWidget(area, 1)
+        if not paper["listed"]:
+            self.col.addWidget(label(_("got_unlisted"), "warn"))
+        if self.missing:
+            self.col.addWidget(label(_("got_gap"), "warn"))
+        self.setAcceptDrops(True)
+        self.col.addLayout(row(button(_("open_page"), lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(paper["page"]))),
+                               button(_("add_files"), self.choose), None))
+        self.files = fetch.files_of(paper, self.more)
+        self.go = button(_("go_on"), self.forward, True)
+        self.go.setEnabled(bool(self.files))
+        self.col.addLayout(row(button(_("back"), lambda: win.show_page(Home(win, paper["doi"]))), None, self.go))
+
+    def line(self, name, state, good, more):
+        card = QtWidgets.QFrame()
+        card.setObjectName("card")
+        h = QtWidgets.QHBoxLayout(card)
+        box = QtWidgets.QVBoxLayout()
+        box.setSpacing(0)
+        box.addWidget(label(name))
+        if more:
+            box.addWidget(label(more, "dim"))
+        h.addLayout(box, 1)
+        h.addWidget(label(("✓  " if good else "✗  ") + state, "dim" if good else "warn", False))
+        return card
+
+    def choose(self):
+        names, _f = QtWidgets.QFileDialog.getOpenFileNames(self, _("choose_files"), settings.get("last_dir", ""))
+        if names:
+            keep(last_dir=str(Path(names[0]).parent))
+            self.take(names)
+
+    def take(self, names):
+        known = {f["path"] for f in self.more}
+        self.win.show_page(Fetched(self.win, self.paper, self.more + [f for f in engine.sort_files(names) if f["path"] not in known]))
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        names = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        if names:
+            self.take(names)
+
+    def forward(self):
+        p = self.paper
+        self.files[0]["fetched"] = {**{k: p[k] for k in ("doi", "title", "journal", "year", "retracted", "listed")}, "missing": self.missing}
+        self.win.show_page(Files(self.win, self.files))
 
 
 class Progress(Page):
@@ -690,6 +823,11 @@ def overview(r):
     state = {c["check"]: c["state"] for c in r.get("coverage", [])}
     if state.get("paper_review") == "failed":
         out.append(f"<p style='background:#c0392b;color:#ffffff'><b>&nbsp;{esc(_('not_reviewed'))}&nbsp;</b></p>")
+    got = r.get("source") or {}
+    if got.get("retracted"):
+        out.append(f"<p style='background:#c0392b;color:#ffffff'><b>&nbsp;{esc(_('retracted'))}&nbsp;</b></p>")
+    if got.get("missing"):
+        out.append(f"<p><b>{esc(_('not_got'))}</b> {esc(', '.join(got['missing']))}</p>")
     if r.get("summary"):
         out.append(f"<p>{esc(r['summary'])}</p>")
     if r.get("grounds"):
