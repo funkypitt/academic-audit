@@ -17,7 +17,8 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-FORMATS = {".xls", ".xlsx", ".xlsm", ".csv", ".tsv", ".sav", ".dta"}
+PRISM = {".pzf", ".pzfx", ".prism"}
+FORMATS = {".xls", ".xlsx", ".xlsm", ".csv", ".tsv", ".sav", ".dta", *PRISM}
 
 
 @dataclass
@@ -100,6 +101,9 @@ def read(path: str | Path) -> list[Table]:
         import pyreadstat
         d, _ = (pyreadstat.read_sav if kind == ".sav" else pyreadstat.read_dta)(str(path))
         out.append(Table(path.name, "", [str(c) for c in d.columns], d.values.tolist(), 1))
+    elif kind in PRISM:
+        from prism import read_prism
+        out += [Table(path.name, t["title"], t["header"], t["rows"], 1) for t in read_prism(path)]
     else:
         raise ValueError(f"unreadable format: {kind}")
     return out
@@ -310,19 +314,24 @@ def _follows(x: np.ndarray, y: np.ndarray) -> bool:
     return not np.isfinite(rho) or abs(rho) > .99
 
 
-def _separate(m: np.ndarray) -> int:
-    """How many columns cannot be worked out from the others: a body mass index adds nothing to a height and a weight."""
-    m = m[np.isfinite(m).all(axis=1)]
+def _separate(every: np.ndarray, enough: int = 4) -> int:
+    """How many columns, up to `enough`, cannot be worked out from the others: a body mass index adds nothing to a height
+    and a weight. Judged on the rows filled in all the columns compared."""
     kept = []
-    for c in range(m.shape[1]):
+    for c in range(every.shape[1]):
+        m = every[np.isfinite(every[:, [*kept, c]]).all(axis=1)]
+        if len(m) < 10:
+            continue
         new = not any(_follows(m[:, k], m[:, c]) for k in kept)
-        for x in (m, np.log(m) if m.size and (m > 0).all() else None):
+        for x in (m, np.log(m) if (m[:, [*kept, c]] > 0).all() else None):
             if new and kept and x is not None and len(x) > 3 * len(kept) + 3 and np.ptp(x[:, c]) > 0:
                 base = np.column_stack([np.ones(len(x)), x[:, kept]])
                 left = x[:, c] - base @ np.linalg.lstsq(base, x[:, c], rcond=None)[0]
                 new = left.var() > .002 * x[:, c].var()
         if new:
             kept.append(c)
+            if len(kept) == enough:
+                break
     return len(kept)
 
 
@@ -364,10 +373,10 @@ def _candidates(cols: list) -> dict[tuple[int, int], int]:
 
 
 def _twins(t: Table, u: Table, pairs: list[tuple[int, int]]):
-    """(rows of t, rows of u, columns that agree): the same rows again, although some of their columns may differ.
+    """(rows of t, rows of u, columns that agree, every pair seen): the same rows again, although some of their columns may differ.
 
     Two columns at a time, against what chance gives: rows agreeing in both, when agreeing in one says nothing of the other."""
-    best, own = None, t is u
+    best, own, every = None, t is u, set()
     pairs = pairs[:12]
     sizes = len(t.rows) * (len(t.rows) - 1) / 2 if own else len(t.rows) * len(u.rows)
     least = max(5, .05 * min(len(t.rows), len(u.rows)))
@@ -388,7 +397,10 @@ def _twins(t: Table, u: Table, pairs: list[tuple[int, int]]):
             n = len(twins)
             # rows that agree in one column alone: few of them, and two columns are enough; else a third must agree
             sharp = max(alone[k], alone[m]) <= 1.5 * n
-            if n >= least and (sharp or len(pairs) > 2) and n >= 10 * max(alone[k] - n, 0) * max(alone[m] - n, 0) / sizes and (not best or n > len(best)):
+            if n >= least and (sharp or len(pairs) > 2) and n >= 10 * max(alone[k] - n, 0) * max(alone[m] - n, 0) / sizes:
+                every |= {tuple(x) for x in twins}
+                if best and n <= len(best):
+                    continue
                 best, two = twins, sharp
     if not best and len(pairs) >= 4 and _separate(np.column_stack([t.numeric[a] for a, _ in pairs])) >= 4:
         # coarse measures: rows equal in everything, while next to none are equal in everything but one
@@ -396,14 +408,19 @@ def _twins(t: Table, u: Table, pairs: list[tuple[int, int]]):
         if len(twins) >= least:
             almost = sum(meet([a for a, _ in pairs if a != x], [b for a, b in pairs if a != x])[0] - total for x, _ in pairs)
             if almost <= .2 * len(twins):
-                best, two = twins, True
+                best, two, every = twins, True, {tuple(x) for x in twins}
     if not best:
-        return np.array([], int), np.array([], int), []
+        return np.array([], int), np.array([], int), [], every
     i, j = np.array(sorted(best)).T
-    same = [p for p in pairs if np.mean(t.numeric[p[0]][i] == u.numeric[p[1]][j]) > .8]
+
+    def agree(p):                                              # where both cells are filled
+        x, y = t.numeric[p[0]][i], u.numeric[p[1]][j]
+        both = np.isfinite(x) & np.isfinite(y)
+        return both.sum() >= 5 and np.mean(x[both] == y[both]) > .8
+    same = [p for p in pairs if agree(p)]
     if not two and _separate(np.column_stack([t.numeric[a] for a, _ in same])) < 3:
-        return np.array([], int), np.array([], int), []
-    return i, j, same
+        return np.array([], int), np.array([], int), [], every
+    return i, j, same, every
 
 
 def _where(m: np.ndarray) -> dict[bytes, list[int]]:
@@ -445,13 +462,37 @@ def _moved(kind, t, u, pairs, i, j, of) -> dict:
     return f
 
 
+def _whole_rows(t: Table, i, j) -> tuple[np.ndarray, np.ndarray]:
+    """For each pair of rows, how many filled columns agree and how many do not, numbers and counters of rows aside."""
+    cols = [c for c in range(len(t.header)) if not ID.search(t.header[c]) and not re.search(r"^(row ?names?|index|no)$", t.header[c], re.I)
+            and not (c in t.numeric and _is_index(t.numeric[c]))]
+    cell = lambda r, c: None if c >= len(t.rows[r]) or _empty(t.rows[r][c]) else str(t.rows[r][c]).strip()
+    alike, unlike = [], []
+    for a, b in zip(i, j):
+        pairs = [(cell(a, c), cell(b, c)) for c in cols]
+        alike.append(sum(x == y and x is not None for x, y in pairs))
+        unlike.append(sum(x != y for x, y in pairs))
+    return np.array(alike), np.array(unlike)
+
+
 def shuffled_rows(t: Table) -> list[dict]:
     """Rows of one table that come back further down, not next to each other and not as a block."""
     cols = list(_measured(t))
     if len(cols) < 2 or copied_blocks(t):
         return []
-    i, j, same = _twins(t, t, [(c, c) for c in cols])
-    if len(i) < 5 or not _mixed(i, j) or _same_person(t, t, i, j):
+    i, j, same, every = _twins(t, t, [(c, c) for c in cols])
+    if len(i) < 5:
+        return []
+    a, b = np.array(sorted(every)).T                           # an empty cell may hide a pair from some columns, not from all
+    alike, unlike = _whole_rows(t, a, b)
+    whole = (unlike <= 1) & (alike >= 5)                       # not some measures: the entire records
+    if whole.sum() >= max(5, .5 * len(i)) and _separate(np.column_stack([t.numeric[a] for a, _ in same])) >= 3:
+        i, j = a[whole], b[whole]
+        f = _moved("repeated_rows", t, t, same, i, j, len(t.rows))
+        f["numbers"] |= {"alike": int(np.median(alike[whole])), "filled": int(np.median((alike + unlike)[whole]))}
+        f["rows"] = [int(x) + t.first_row for pair in zip(i, j) for x in pair][:80]
+        return [f]
+    if not _mixed(i, j) or _same_person(t, t, i, j):
         return []
     return [_moved("shuffled_rows", t, t, same, i, j, len(t.rows))]
 
@@ -482,7 +523,7 @@ def shuffled_between(tables: list[Table]) -> list[dict]:
                     if _mixed(i, j) and not (n != m and _same_person(t, u, i, j)):
                         alone.append(_moved("shuffled_values", t, u, [(cols[a][1], cols[b][1])], i, j, min(len(p), len(q))))
         if len(pairs) >= 2:
-            i, j, same = _twins(t, u, pairs)
+            i, j, same, _ = _twins(t, u, pairs)
             if len(i) >= 5:                            # the rows themselves are the same: say that, not column by column
                 if _mixed(i, j) and not _same_person(t, u, i, j):
                     out.append(_moved("shuffled_rows", t, u, same, i, j, min(len(t.rows), len(u.rows))))
@@ -551,7 +592,7 @@ if __name__ == "__main__":
     every = []
     for p in args:
         result = check(p, every)
-        if into and result["state"] == "read" and Path(p).suffix.lower() in (".xls", ".sav", ".dta"):
+        if into and result["state"] == "read" and Path(p).suffix.lower() in (".xls", ".sav", ".dta", *PRISM):
             result["converted"] = convert(p, into)
         print(json.dumps(result, ensure_ascii=False, default=str), flush=True)
     print(json.dumps({"between": shuffled_between(every)}, ensure_ascii=False, default=str), flush=True)

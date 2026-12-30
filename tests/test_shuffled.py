@@ -35,4 +35,14 @@ for seed in range(8):
     assert not kinds(table(a, sheet="1"), table(new(), sheet="2")), seed
     assert not kinds(table(a, "a.csv"), table(a, "b.csv")) and not kinds(table(a), table({k: v[::2] for k, v in a.items()}, "b.csv")), seed
     assert not kinds(table({"visit": [1, 2] * n, **{k: [x for x in v for _ in "ab"] for k, v in a.items()}})), seed
+# whole records entered twice, with holes, in the same order, one column corrected: what a copied block of rows would miss
+g = np.random.default_rng(4)
+one = [[i + 1, *np.round(g.normal(60, 9, 12), 1).tolist()] for i in range(35)]
+for r in one:
+    for k in g.choice(np.arange(1, 13), 3, replace=False):
+        r[int(k)] = None
+two = [[900 + r[0], *r[1:]] for r in one]
+two[3][next(k for k in range(1, 13) if two[3][k])] = 1.5
+t = d.Table("f.csv", "", ["id"] + [f"m{k}" for k in range(12)], one + two)
+assert kinds(t) == ["repeated_rows"] and d.shuffled_rows(t)[0]["numbers"]["shared"] == 35 and not d.copied_blocks(t)
 print("ok")

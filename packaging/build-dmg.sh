@@ -34,7 +34,7 @@ iconutil -c icns "$WORK/icon.iconset" -o "$WORK/academic-audit.icns"
 pyinstaller --noconfirm --windowed --name "$NAME" --icon "$WORK/academic-audit.icns" \
   --osx-bundle-identifier ch.gallaz.academicaudit --hidden-import certifi --collect-data certifi \
   --hidden-import PyQt5.QtSvg \
-  --add-data "$PWD/raw_data.py:." --add-data "$PWD/adapters:adapters" \
+  --add-data "$PWD/raw_data.py:." --add-data "$PWD/prism.py:." --add-data "$PWD/adapters:adapters" \
   --add-data "$PWD/tests/sample.csv:tests" --add-data "$PWD/tests/sample.pdf:tests" \
   --add-data "$PWD/packaging/toolkit.patch:packaging" --add-data "$PWD/packaging/engine-versions-macos.txt:packaging" \
   --add-data "$PWD/packaging/whole_review.yaml:packaging" --add-data "$PWD/packaging/academic-audit.svg:packaging" \

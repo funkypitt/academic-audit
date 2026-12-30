@@ -24,7 +24,7 @@ from words import LANGS, W, described  # noqa: E402
 
 TOOLKIT = "The-Metascience-Observatory/forensic-metascience-ai-toolkit"
 TOOLKIT_COMMIT = "216e183"
-DATA = {".xls", ".xlsx", ".xlsm", ".csv", ".tsv", ".sav", ".dta"}
+DATA = {".xls", ".xlsx", ".xlsm", ".csv", ".tsv", ".sav", ".dta", ".pzf", ".pzfx", ".prism"}
 FIGURE = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
 TEXT = {".pdf", ".xml", ".docx", ".html", ".htm"}
 #: Names publishers give to supplements: MOESM1_ESM (Springer), mmc1 (Elsevier), pone.0123.s001 (PLOS), Table S1...
@@ -1127,7 +1127,7 @@ def _review(case: Path, files: list[dict], who: str | None, lang_name: str, run:
 
 
 #: Signals of our own checks strong enough to be read first.
-FIRST = {"flat_with_hard_stop", "rounding_vanishes", "copied_block", "panels_alike"}
+FIRST = {"flat_with_hard_stop", "rounding_vanishes", "copied_block", "repeated_rows", "panels_alike"}
 
 
 def cover(report: dict, check: str, state: str, why: str = "") -> None:
