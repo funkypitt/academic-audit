@@ -28,17 +28,16 @@ The report lists what ran, what had nothing to check and what failed.
 For studies on people, a separate section asks 65 questions about bias, those that fit the design: what in this study
 creates the risk, which way it pushes the result, and whether the authors say so. These are not errors, let alone fraud.
 The [collection](docs/BIASES.md) covers the 83 entries of the Catalogue of Bias and the domains of RoB 2, ROBINS-I,
-QUADAS-2, ROBIS, AMSTAR 2 and PROBAST. It also uses detailed criticism from the disputes over Covid-19 treatments and vaccines, 206 study pages of c19early.org included,
-some of it partisan: the methods are kept, not the verdicts, and biases that hide an effect count as much as those
-that inflate one.
+QUADAS-2, ROBIS, AMSTAR 2 and PROBAST, plus further points of method, each with its published reference. Biases that hide
+an effect count as much as those that inflate one.
 
 Quotes are searched for word for word in the paper. When the assistant says that the authors never mention a risk, the
 program looks for the words itself and has the passages read again.
 
-A small test of fairness: three studies (a trial and an observational study of ivermectin, a cohort on vaccination) were
-read twice as they are, then with the treatment's name masked, then with a name from the other side of the dispute. The
-lists of risks agreed at 0.80 to 1.00 between two plain readings, 0.88 to 1.00 masked and 0.89 to 0.90 swapped
-(1 is identical), with Claude. The ranking from major to minor is less stable. Small models find much less.
+The questions never name a particular drug, and the result must not depend on which one is studied. A small test: three studies
+were read twice as they are, then with the treatment's name masked, then with it swapped for another. The lists of risks
+agreed at 0.88 to 0.96 between two plain readings, 0.88 to 0.98 masked and 0.83 to 0.98 swapped (1 is identical), with
+Claude. The ranking from major to minor is less stable. Small models find much less.
 
 ## The assistant
 

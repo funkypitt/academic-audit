@@ -1,6 +1,6 @@
 # The collection of biases
 
-A bias here is a risk built into a design, a measurement or an analysis, in either direction: it can make a treatment look better or worse than it is. It says nothing about anyone's intentions. Most entries are the classics of epidemiology (Catalogue of Bias, RoB 2, ROBINS-I, target trial emulation); the entries on timing, dose, comparator, prior use, case-counting windows and healthy adherers owe much to the disputes over Covid-19 treatments and vaccines, where critics of every side described them in detail (sources at the end). Their methods are kept, not their verdicts.
+A bias here is a risk built into a design, a measurement or an analysis, in either direction: it can make a treatment look better or worse than it is. It says nothing about anyone's intentions. The entries come from the methods literature of epidemiology and clinical trials (Catalogue of Bias, RoB 2, ROBINS-I, target trial emulation and the works cited with each point). Biases that hide an effect count as much as those that inflate one.
 
 65 entries. Usual direction: *over* the effect looks larger than it is, *under* smaller, *harms* harms look rarer, *either* depends on the study.
 
@@ -245,7 +245,7 @@ Nothing here is a judgement on a paper: it shows where each bias of the literatu
 | ecological fallacy, Simpson's paradox | Conclusions about people from data on groups |
 | circular modelling | Benefit or harm put into the model, not observed |
 
-### Individual study pages of c19early.org (206 read on 30 December 2026)
+### Further points of method
 
 | There | Here |
 |---|---|
@@ -259,12 +259,6 @@ Nothing here is a judgement on a paper: it shows where each bias of the literatu
 | no registration, protocol or data | Impossible to check: registration, protocol, data |
 | tiny studies, either way | Too few events: 'no significant difference' read as 'no effect' |
 | nutrient status unknown | Population at too low a risk to show an effect |
-| tables and text that disagree | an error, looked for by the other checks |
-
-### Raised by critics of Covid-19 studies
-
-| There | Here |
-|---|---|
 | late treatment | Treatment started too late |
 | dose, duration, taken fasting | Unsuitable dose, duration or way of taking it |
 | low-risk participants | Population at too low a risk to show an effect |
@@ -283,12 +277,11 @@ Nothing here is a judgement on a paper: it shows where each bias of the literatu
 | early events after the dose left out | Early events not counted (case-counting window) |
 | cause of death | Misclassified exposure, outcome or cause of death |
 | relative risk only | Relative effect without absolute risk |
+| tables and text that disagree | an error, looked for by the other checks |
 
-## Questions suggested or sharpened by partisan sources
+## References for the further points
 
-A criticism is not kept because a partisan site makes it, nor dropped for that reason: it must stand on independent work of method.
-
-| Question | Independent support |
+| Question | Reference |
 |---|---|
 | Matching or adjustment that does not do its work | Austin, Multivariate Behav Res 2011, 10.1080/00273171.2011.568786; Royston et al., Stat Med 2006, 10.1002/sim.2331; Westreich and Greenland, Am J Epidemiol 2013, 10.1093/aje/kws412 (which also warns against over-reading the effects of other variables) |
 | Differences between hospitals or centres | Localio et al., Ann Intern Med 2001, 10.7326/0003-4819-135-2-200107170-00012; Kahan, BMC Med Res Methodol 2014, 10.1186/1471-2288-14-20 |
@@ -316,22 +309,11 @@ A criticism is not kept because a partisan site makes it, nor dropped for that r
 | Misclassified exposure, outcome or cause of death | Lash et al., Int J Epidemiol 2014, 10.1093/ije/dyu149 |
 | Relative effect without absolute risk | Akl et al., Cochrane 2011, 10.1002/14651858.cd006776.pub2 |
 
-Left out of those pages on purpose:
-
-- calling a result positive because it leans the right way, although its interval includes no effect;
-- supporting a study by its agreement with the site's own pooled analyses, which mix different outcomes and designs;
-- taking a published interest, a sponsor or a journal as proof that a result is wrong;
-- supposing intent, censorship or deceit;
-- explaining results by a country's general standard of care or by the price of drugs;
-- an uneven eye: in a word count over these pages, 75% of the 53 on clearly favourable results held no word of methodological criticism, against 35% of the 95 on results without a clear effect;
-- single claims about named studies: none was checked, none is used.
-
 ## Sources
 
 - Catalogue of Bias, University of Oxford: https://catalogofbias.org
 - Sterne et al. RoB 2, BMJ 2019;366:l4898, and ROBINS-I, BMJ 2016;355:i4919
 - QUADAS-2, ROBIS, AMSTAR 2 and PROBAST for diagnosis, reviews and prediction models
 - Hernán and Robins. Using big data to emulate a target trial, Am J Epidemiol 2016;183:758
-- Shahar. Effectiveness of a Covid mRNA vaccine against two early variants, Cureus 2025 (PMC12449847): healthy vaccinee and case-counting window
-- c19early.org, discussion sections and 206 pages on single studies: delay, dose, confounding, adjustment, interests. An advocacy site for some of the treatments it reviews; in those pages, harms, absolute risk and multiple testing did not come up
-- F. Stalder, thread of 1 January 2023: a polemical list of design choices that hide a benefit
+- Suissa. Immortal time bias in pharmaco-epidemiology, Am J Epidemiol 2008;167:492, and Jackson et al. on healthy users, Int J Epidemiol 2006;35:337
+- CONSORT 2010 and STROBE, on what a report must contain

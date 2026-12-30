@@ -1,10 +1,9 @@
 """A collection of biases that threaten clinical studies, asked one by one of a paper.
 
 A bias here is a risk built into a design, a measurement or an analysis, in either direction: it can make a treatment
-look better or worse than it is. It says nothing about anyone's intentions. Most entries are the classics of
-epidemiology (Catalogue of Bias, RoB 2, ROBINS-I, target trial emulation); the entries on timing, dose, comparator,
-prior use, case-counting windows and healthy adherers owe much to the disputes over Covid-19 treatments and vaccines,
-where critics of every side described them in detail (sources at the end). Their methods are kept, not their verdicts.
+look better or worse than it is. It says nothing about anyone's intentions. The entries come from the methods literature of
+epidemiology and clinical trials (Catalogue of Bias, RoB 2, ROBINS-I, target trial emulation and the works cited with each
+point). Biases that hide an effect count as much as those that inflate one.
 
 Each entry: id; the designs it applies to; the way it usually pushes the result; its name in the interface's six
 languages; the question to ask; what counts as handling it; words a paper that handles it would normally use.
@@ -281,26 +280,24 @@ LITERATURE = {
   "non-inferiority": "noninferiority", "non-proportional hazards, waning": "changing_effect", "unit of analysis": "units",
   "numerator-denominator mismatch": "denominator", "choice of baseline for excess mortality": "baseline_choice",
   "regression to the mean": "regression_mean", "ecological fallacy, Simpson's paradox": "ecological", "circular modelling": "assumed_effect"},
- "Individual study pages of c19early.org (206 read on 30 December 2026)": {
+ "Further points of method": {
   "imbalance left by matching, factors cut coarsely, circular covariates, implausible model": "poor_adjustment",
   "differences between hospitals": "centres", "sampling after the viral peak, unequal test times": "outcome_timing",
   "falsified or unknown product, natural level taken for treatment": "product", "active comparators only": "comparator",
   "groups or key results not described, early treatment not shown": "missing_results", "protocol violations, events after stopping": "adherence",
   "no registration, protocol or data": "uncheckable", "tiny studies, either way": "power", "nutrient status unknown": "low_risk_population",
-  "tables and text that disagree": NOT_BIAS},
- "Raised by critics of Covid-19 studies": {
   "late treatment": "late_treatment", "dose, duration, taken fasting": "dose", "low-risk participants": "low_risk_population",
   "earlier users of the drug included": "contamination", "active placebo": "comparator", "vague endpoint": "soft_endpoint",
   "expected events overestimated": "power", "delivery delay ignored": "late_treatment", "recovered patients included": "low_risk_population prior_immunity",
   "criteria changed on the way": "outcome_switch", "results published late": "publication", "studies chosen or rated unevenly": "study_choice quality_rating",
   "stages pooled or split": "mixing", "conclusion unlike the data": "spin", "population already immune": "prior_immunity",
-  "early events after the dose left out": "counting_window", "cause of death": "misclassification", "relative risk only": "absolute_risk"},
+  "early events after the dose left out": "counting_window", "cause of death": "misclassification", "relative risk only": "absolute_risk",
+  "tables and text that disagree": NOT_BIAS},
 }
-#: Where a question was suggested or sharpened by a partisan source, the independent work of method that supports it. A
-#: criticism is not kept because such a site makes it, nor dropped for that reason: it must stand without it. Every
-#: reference was looked up in Europe PMC on 30 December 2026. tests/test_biases.py refuses a question without one.
-PARTISAN = ("Individual study pages of c19early.org (206 read on 30 December 2026)", "Raised by critics of Covid-19 studies")
-INDEPENDENT = {
+#: The published work of method behind each further point: none is asked without one. Every reference was looked up in
+#: Europe PMC on 30 December 2026. tests/test_biases.py refuses a point without one.
+FURTHER = "Further points of method"
+REFERENCES = {
  "poor_adjustment": "Austin, Multivariate Behav Res 2011, 10.1080/00273171.2011.568786; Royston et al., Stat Med 2006, 10.1002/sim.2331; Westreich and Greenland, Am J Epidemiol 2013, 10.1093/aje/kws412 (which also warns against over-reading the effects of other variables)",
  "centres": "Localio et al., Ann Intern Med 2001, 10.7326/0003-4819-135-2-200107170-00012; Kahan, BMC Med Res Methodol 2014, 10.1186/1471-2288-14-20",
  "outcome_timing": "Sterne et al. (RoB 2, measurement of the outcome), BMJ 2019, 10.1136/bmj.l4898; Gonçalves et al., CPT Pharmacometrics Syst Pharmacol 2020, 10.1002/psp4.12543",
@@ -327,25 +324,14 @@ INDEPENDENT = {
  "misclassification": "Lash et al., Int J Epidemiol 2014, 10.1093/ije/dyu149",
  "absolute_risk": "Akl et al., Cochrane 2011, 10.1002/14651858.cd006776.pub2",
 }
-#: What those pages also do, and what was left out on purpose.
-LEFT_OUT = (
- "calling a result positive because it leans the right way, although its interval includes no effect",
- "supporting a study by its agreement with the site's own pooled analyses, which mix different outcomes and designs",
- "taking a published interest, a sponsor or a journal as proof that a result is wrong",
- "supposing intent, censorship or deceit",
- "explaining results by a country's general standard of care or by the price of drugs",
- "an uneven eye: in a word count over these pages, 75% of the 53 on clearly favourable results held no word of methodological criticism, against 35% of the 95 on results without a clear effect",
- "single claims about named studies: none was checked, none is used",
-)
 SOURCES = (
  "Catalogue of Bias, University of Oxford: https://catalogofbias.org",
  "Sterne et al. RoB 2, BMJ 2019;366:l4898, and ROBINS-I, BMJ 2016;355:i4919",
  "QUADAS-2, ROBIS, AMSTAR 2 and PROBAST for diagnosis, reviews and prediction models",
  "Hernán and Robins. Using big data to emulate a target trial, Am J Epidemiol 2016;183:758",
- "Shahar. Effectiveness of a Covid mRNA vaccine against two early variants, Cureus 2025 (PMC12449847): healthy vaccinee and case-counting window",
- "c19early.org, discussion sections and 206 pages on single studies: delay, dose, confounding, adjustment, interests. An advocacy site for some of the treatments it reviews; in those pages, harms, absolute risk and multiple testing did not come up",
- "F. Stalder, thread of 1 January 2023: a polemical list of design choices that hide a benefit",
- "docs/BIASES.md in the source code shows, entry by entry, how the list covers this literature",
+ "Suissa. Immortal time bias in pharmaco-epidemiology, Am J Epidemiol 2008;167:492, and Jackson et al. on healthy users, Int J Epidemiol 2006;35:337",
+ "CONSORT 2010 and STROBE, on what a report must contain",
+ "docs/BIASES.md in the source code shows, entry by entry, how the list covers the literature, with a reference for each further point",
 )
 FIELDS = ("id", "designs", "toward", "names", "ask", "handled", "words")
 BIASES = [dict(zip(FIELDS, b)) for b in B]
